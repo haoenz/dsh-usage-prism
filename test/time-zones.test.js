@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, basename } from 'node:path'
-import { Ledger } from '../ledger.js'
-import { ReportReader } from '../reader.js'
-import { operations } from '../index.js'
-import { clock, beijing } from '../time-zones.js'
-import { readZones } from '../zone-controls.js'
+import { Ledger } from '../src/server/ledger.js'
+import { ReportReader } from '../src/server/reader.js'
+import { operations } from '../src/server/index.js'
+import { clock, beijing } from '../src/shared/time-zones.js'
+import { readZones } from '../src/client/zone-controls.js'
 const ny = 'America/New_York',
   header = { id: 'sample', cwd: '/sample' }
 const time = Date.parse('2026-12-17T02:04Z')

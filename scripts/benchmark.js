@@ -1,6 +1,6 @@
-// Run manually: node --expose-gc benchmark.js. No user data is read.
-import { Ledger, dayOf } from './ledger.js'
-import { ReportReader } from './reader.js'
+// Run manually: node --expose-gc scripts/benchmark.js. No user data is read.
+import { Ledger, dayOf } from '../src/server/ledger.js'
+import { ReportReader } from '../src/server/reader.js'
 import { mkdtempSync, rmSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, basename } from 'node:path'

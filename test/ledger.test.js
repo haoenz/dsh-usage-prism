@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join,dirname,basename} from 'node:path'
-import {Ledger,dayOf,activeStreak} from '../ledger.js'
-import {formatTokens} from '../charts.js'
-import {priceRows,priceUpdate,reportQuery,routeOptions,selectRoute} from '../dashboard.js'
-import {weekAverages,modelShares} from '../habit-view.js'
-import {operations,handler,usageTool,observe} from '../index.js'
+import {Ledger,dayOf,activeStreak} from '../src/server/ledger.js'
+import {formatTokens} from '../src/client/charts.js'
+import {priceRows,priceUpdate,reportQuery,routeOptions,selectRoute} from '../src/client/dashboard.js'
+import {weekAverages,modelShares} from '../src/client/habit-view.js'
+import {operations,handler,usageTool,observe} from '../src/server/index.js'
 const time=Date.parse('2026-12-17T10:00:00+08:00')
 const header={id:'s1',cwd:'/example',parentSession:'p'}
 const usage={inputTokens:1_000_000,outputTokens:100,cacheReadTokens:400,cacheWriteTokens:200}

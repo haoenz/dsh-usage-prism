@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os'
 import {join,dirname,basename} from 'node:path'
 import {execFileSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
-import {Ledger} from '../ledger.js'
+import {Ledger} from '../src/server/ledger.js'
 test('import only historical auxiliary calls, never rewrite source or duplicate real-time rows',t=>{
   const dir=mkdtempSync(join(tmpdir(),'insights-bridge-'))
   t.after(()=>{assert.equal(dirname(dir),tmpdir());assert.match(basename(dir),/^insights-bridge-/);rmSync(dir,{recursive:true})})
@@ -16,7 +16,7 @@ test('import only historical auxiliary calls, never rewrite source or duplicate 
   const file=join(dir,'usage-2026-12-17.jsonl')
   const body=[row,row,{...row,kind:'compaction',requestId:'skip'}, {...row,time:limit,requestId:'late'}, {...row,kind:undefined,requestId:'chat'}].map(x=>JSON.stringify(x)).join('\n')+'\n{malformed'
   writeFileSync(file,body)
-  const run=()=>execFileSync(process.execPath,[fileURLToPath(new URL('../import-aux.js',import.meta.url)),dir],{env:{...process.env,DSH_HOME:dir},timeout:10000,encoding:'utf8'})
+  const run=()=>execFileSync(process.execPath,[fileURLToPath(new URL('../scripts/import-aux.js',import.meta.url)),dir],{env:{...process.env,DSH_HOME:dir},timeout:10000,encoding:'utf8'})
   assert.match(run(),/added: 1, invalid: 1/);assert.match(run(),/added: 0, invalid: 1/)
   const restored=new Ledger(join(dir,'storages','usage-prism'))
   try { restored.db.exec("UPDATE requests SET kind='aux'") } finally { restored.close() }

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { periodRange, reportQuery } from '../dashboard.js'
-import { trendParts, trendTipPosition, trendAxes, linePath, trendIndex, trendWindow, trendSeries, trendSettings, updateTrend, resolveGrain, legendHidden } from '../trend.js'
+import { periodRange, reportQuery } from '../src/client/dashboard.js'
+import { trendParts, trendTipPosition, trendAxes, linePath, trendIndex, trendWindow, trendSeries, trendSettings, updateTrend, resolveGrain, legendHidden } from '../src/client/trend.js'
 
 test('empty parts stay hidden across the range without trapping manual legend selection',()=>{
   const rows=[{input:5,cacheRead:0},{input:0,cacheRead:20,cacheWrite:0}]

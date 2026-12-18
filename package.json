@@ -15,39 +15,36 @@
     "analytics"
   ],
   "type": "module",
-  "private": true,
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "engines": {
     "node": ">=22.19",
     "dsh": "^0.3.0-rc.3"
   },
   "exports": {
     ".": "./index.js",
-    "./client": "./client.js",
+    "./client": "./dist/client.js",
     "./icon": "./icon.svg",
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "index.js",
-    "client.js",
-    "events.js",
-    "habit-profile.js",
-    "ledger.js",
-    "pricing.js",
-    "reports.js",
-    "time-zones.js",
-    "sync.js",
-    "reader.js",
-    "community.js",
-    "catalog.js",
-    "holidays.json",
+    "dist/client.js",
+    "src/server/*.js",
+    "src/server/holidays.json",
+    "src/shared/*.js",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg"
   ],
   "scripts": {
-    "build": "node build.js",
-    "check": "node build.js --check && node --check client.js && npm test",
-    "format": "prettier --write '*.js' 'test/*.js' 'styles/*.css' style.css",
+    "build": "node scripts/build.js",
+    "prepublishOnly": "npm run check",
+    "check": "node scripts/build.js --check && node --check dist/client.js && npm test",
+    "format": "prettier --write 'src/**/*.{js,css}' 'scripts/*.js' 'test/*.js'",
     "test": "node --test test/*.test.js"
   },
   "dsh": {

@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {nextSort,sortRows,tableView} from '../dashboard.js'
+import {nextSort,sortRows,tableView} from '../src/client/dashboard.js'
 
 test('all-zero rows and columns disappear after filtering, never based on just the first page',()=>{
   const zero={tokens:0,requests:0,input:0,output:0,cacheRead:0,cacheWrite:0,cost:0,unpriced:0,ms:0,generated:0}

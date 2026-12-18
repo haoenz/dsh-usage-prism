@@ -3,8 +3,8 @@ import { createReadStream } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
-import { Ledger, auxiliaryKind } from './ledger.js'
-import { dataDir } from './index.js'
+import { Ledger, auxiliaryKind } from '../src/server/ledger.js'
+import { dataDir } from '../src/server/index.js'
 const dir=process.argv[2]
 if (!dir) throw Error('Expected path to legacy daily files')
 const files=(await readdir(dir)).filter(f=>/^usage-\d{4}-\d{2}-\d{2}\.jsonl$/.test(f))

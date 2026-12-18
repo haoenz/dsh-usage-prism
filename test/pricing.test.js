@@ -11,10 +11,10 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { Pricing, normalize } from '../pricing.js'
+import { Pricing, normalize } from '../src/server/pricing.js'
 
 const fallback = {
-  holidays: JSON.parse(readFileSync(new URL('../holidays.json', import.meta.url), 'utf8')),
+  holidays: JSON.parse(readFileSync(new URL('../src/server/holidays.json', import.meta.url), 'utf8')),
   rates: {},
 }
 const rate = { input: 0.5, cacheRead: 0.02, cacheWrite: 0, output: 4, peak: 1.5 }

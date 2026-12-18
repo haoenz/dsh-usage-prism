@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { activityLevels, activityGrid } from '../charts.js'
+import { activityLevels, activityGrid } from '../src/client/charts.js'
 
 test('annual color levels rank positive days, unaffected by gaps or peak magnitude', () => {
   const values = [0, 0.25, 2, 3, 0, 4, 5, 6, 7, 8];

@@ -3,12 +3,12 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, basename } from 'node:path'
-import { Ledger } from '../ledger.js'
-import { Pricing } from '../pricing.js'
-import { ReportReader } from '../reader.js'
-import { normalizeDisplay, formatAmount } from '../display.js'
-import { compileFeed } from '../community.js'
-import { operations, usageTool } from '../index.js'
+import { Ledger } from '../src/server/ledger.js'
+import { Pricing } from '../src/server/pricing.js'
+import { ReportReader } from '../src/server/reader.js'
+import { normalizeDisplay, formatAmount } from '../src/client/display.js'
+import { compileFeed } from '../src/server/community.js'
+import { operations, usageTool } from '../src/server/index.js'
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'prism-feed-'))
   const ledger = new Ledger(dir)

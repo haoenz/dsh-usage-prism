@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { legendHidden, stackOrder, trendSeries, trendWindow } from '../trend.js'
+import { legendHidden, stackOrder, trendSeries, trendWindow } from '../src/client/trend.js'
 
 const rows = [
   {

@@ -9,7 +9,7 @@ import {
   trendCount,
   trendBucket,
   SPARSE_HOURS,
-} from '../trend.js'
+} from '../src/client/trend.js'
 
 const DAY = 86400000,
   parts = ['input', 'output', 'cacheRead', 'cacheWrite']

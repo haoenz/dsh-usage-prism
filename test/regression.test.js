@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, appendFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, basename } from 'node:path'
-import { Ledger } from '../ledger.js'
-import { ReportReader } from '../reader.js'
-import { handler, operations, observe, usageTool } from '../index.js'
-import { statusStore } from '../hooks.js'
-import { reportQuery } from '../dashboard.js'
+import { Ledger } from '../src/server/ledger.js'
+import { ReportReader } from '../src/server/reader.js'
+import { handler, operations, observe, usageTool } from '../src/server/index.js'
+import { statusStore } from '../src/client/hooks.js'
+import { reportQuery } from '../src/client/dashboard.js'
 const header = {
   id: 's',
   cwd: '/tmp/example',

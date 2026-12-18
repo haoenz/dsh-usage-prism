@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { extract } from '../events.js'
+import { extract } from '../src/server/events.js'
 
 const T = 1_800_000_000_000
 const usage = (input, output, cacheRead, cacheWrite) => ({

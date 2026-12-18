@@ -1,4 +1,4 @@
-import { beijing, clock, zoneName } from './time-zones.js'
+import { beijing, clock, zoneName } from '../shared/time-zones.js'
 const key = 'usage-prism.zones.v1'
 const defaultSettings = { timeZone: '', billingZone: beijing }
 export function readZones(get = () => localStorage.getItem(key)) {

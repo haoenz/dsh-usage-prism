@@ -1,7 +1,7 @@
 import { matchedId } from './catalog.js'
 import { tariff } from './community.js'
 import { habitProfile } from './habit-profile.js'
-import { beijing, clock, zoneName, shiftDay } from './time-zones.js'
+import { beijing, clock, zoneName, shiftDay } from '../shared/time-zones.js'
 export const fields = ['input', 'cacheRead', 'cacheWrite', 'output']
 export const dayOf = (time) => new Date(time + 8 * 3600000).toISOString().slice(0, 10)
 export function atPeak(time) {

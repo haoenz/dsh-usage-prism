@@ -1,12 +1,13 @@
 import { build } from 'esbuild'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8')
+const root = new URL('../', import.meta.url)
+const read = (f) => readFileSync(new URL(f, root), 'utf8')
 const { name } = JSON.parse(read('package.json'))
 const bundle = async (entry, options = {}) =>
   (
     await build({
-      absWorkingDir: fileURLToPath(new URL('.', import.meta.url)),
+      absWorkingDir: fileURLToPath(root),
       entryPoints: [entry],
       bundle: true,
       write: false,
@@ -16,8 +17,8 @@ const bundle = async (entry, options = {}) =>
       ...options,
     })
   ).outputFiles[0].text
-const css = await bundle('style.css', { minify: true, loader: { '.svg': 'dataurl' } })
-const source = await bundle('client-entry.js', {
+const css = await bundle('src/client/styles/index.css', { minify: true, loader: { '.svg': 'dataurl' } })
+const source = await bundle('src/client/index.js', {
   format: 'iife',
   globalName: 'prism',
   define: { PRISM_CSS: JSON.stringify(css) },
@@ -27,5 +28,8 @@ const source = await bundle('client-entry.js', {
   footer: { js: `return prism.create(require('react'));}});` },
 })
 if (process.argv.includes('--check')) {
-  if (source !== read('client.js')) throw Error('Stale client.js; run npm run build')
-} else writeFileSync(new URL('client.js', import.meta.url), source)
+  if (source !== read('dist/client.js')) throw Error('Stale dist/client.js; run npm run build')
+} else {
+  mkdirSync(new URL('dist/', root), { recursive: true })
+  writeFileSync(new URL('dist/client.js', root), source)
+}
