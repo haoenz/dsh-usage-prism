@@ -32,18 +32,83 @@ export function createDetails({
       ),
     )
   }
-  const { createElement: h, useState, useEffect } = React
-  function PriceRow({ t, model, rate, hidden, onSave }) {
+  const { createElement: h, useState } = React
+  function CommunitySettings({ t, info = {}, changed }) {
+    const [pending, setPending] = useState(false),
+      [failed, setFailed] = useState(false)
+    const busy = pending || info.busy
+    async function sync() {
+      if (busy) return
+      setPending(true)
+      setFailed(false)
+      try {
+        const result = await api('', { action: 'syncPrices' })
+        setFailed(result.failed)
+        await changed()
+      } catch {
+        setFailed(true)
+      } finally {
+        setPending(false)
+      }
+    }
+    return h(
+      'section',
+      null,
+      h(
+        'header',
+        null,
+        line(
+          h('h2', null, t('communityTitle')),
+          h(
+            'a',
+            {
+              href: 'https://github.com/LaoYueHanNi/model-price-table',
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              className: 'community-link',
+              'aria-label': t('sourceLink') + ' · ' + t('communityTitle'),
+            },
+            t('sourceLink'),
+          ),
+        ),
+        button(t(busy ? 'syncing' : 'syncPrices'), sync, { className: 'border', disabled: busy }),
+      ),
+      h('p', { className: 'muted' }, t('communityHelp')),
+      h(
+        'div',
+        { role: 'status' },
+        busy
+          ? t('syncing')
+          : info.count
+            ? `model-price-table · v${info.version} · ${t('models')} ${info.count} · ${t('lastSync')} ${new Date(info.synced).toLocaleString()}`
+            : t('noCommunity'),
+      ),
+      !busy && (failed || info.failed) && notice(t('syncPriceFailed')),
+    )
+  }
+  function PriceRow({ t, model, rate, hidden, onSave, onReset }) {
     const form = React.useId()
     const [draft, edit] = useState({}),
       [saving, lock] = useState(false),
       [error, fail] = useState('')
-    const name = model || draft.model || '',
-      label = model || t('newModel')
+    const label = model
     const value = (k) => draft[k] ?? rate?.[k] ?? (k === 'peak' ? 1 : '')
     const change = (e) => {
       edit({ ...draft, [e.target.name]: e.target.value })
       fail('')
+    }
+    async function reset() {
+      if (saving || !window.confirm(t('resetPriceConfirm') + ' · ' + model)) return
+      lock(true)
+      fail('')
+      try {
+        await onReset(model)
+        edit({})
+      } catch (e) {
+        fail(e.message === 'pricing-changed' ? 'priceConflict' : 'saveError')
+      } finally {
+        lock(false)
+      }
     }
     async function submit(e) {
       e.preventDefault()
@@ -51,7 +116,7 @@ export function createDetails({
       lock(true)
       fail('')
       try {
-        await onSave(priceUpdate(name, Object.fromEntries(fields.map((k) => [k, value(k)]))), !model)
+        await onSave(priceUpdate(model, Object.fromEntries(fields.map((k) => [k, value(k)]))))
         edit({})
       } catch (e) {
         fail(
@@ -71,21 +136,21 @@ export function createDetails({
       h(
         'td',
         null,
-        model
-          ? h('span', null, model)
-          : h('input', {
-              form,
-              name: 'model',
-              value: name,
-              autoFocus: true,
-              required: true,
-              maxLength: 200,
-              placeholder: t('model'),
-              'aria-label': t('model'),
-              onChange: change,
-              disabled: saving,
-            }),
-        model && !rate && h('small', null, t('emptyPrice')),
+        h('span', null, model),
+        h(
+          'small',
+          null,
+          t(
+            !rate
+              ? 'emptyPrice'
+              : !rate.community
+                ? 'manualRate'
+                : rate.variable
+                  ? 'variableRate'
+                  : 'communityRate',
+          ),
+          rate?.matched && ' · ' + t('mappedPrice') + ' ' + rate.matched,
+        ),
       ),
       fields.map((k) =>
         h(
@@ -123,47 +188,28 @@ export function createDetails({
             },
             t(saving ? 'saving' : 'save'),
           ),
+          rate && !rate.matched && !rate.community && button(t('resetPrice'), reset, { disabled: saving }),
           error && h('small', { role: 'alert' }, t(error)),
         ),
       ),
     )
   }
-  function Prices({ t, changed, missing, tick }) {
-    const [rates, setRates] = useState(null),
-      [failed, setFailed] = useState(false)
+  function Prices({ t, changed, missing, rates }) {
     const [query, search] = useState(''),
-      [adding, add] = useState(false),
       [saved, notify] = useState('')
     const [sort, setSort] = useState({ key: 'label', ascending: true })
-    useEffect(() => {
-      const c = new AbortController()
-      api('?action=prices', null, c.signal)
-        .then((r) => {
-          if (!c.signal.aborted) {
-            setRates(r)
-            setFailed(false)
-          }
-        })
-        .catch(() => {
-          if (!c.signal.aborted) setFailed(true)
-        })
-      return () => c.abort()
-    }, [tick])
-    const retry = () => notice(line(t('failed'), button(t('retry'), changed, { className: 'border' })))
-    if (!rates) return failed ? retry() : notice(t('loading'))
     const rows = priceRows(rates, missing, sort),
       term = modelId(query)
     const matches = (r) => r.label.includes(term)
-    async function save(update, isNew) {
-      if (isNew && rows.some((r) => r.label === update.model)) throw Error('duplicate')
-      const { model, rate } = await api('', update)
-      setRates((prev) => ({ ...prev, [model]: rate }))
-      if (isNew) {
-        add(false)
-        search('')
-      }
-      notify(model)
+    async function reset(model) {
+      await api('', { action: 'resetPrice', model })
+      notify('')
       changed()
+    }
+    async function save(update) {
+      const { model } = await api('', update)
+      notify(model)
+      await changed()
     }
     return h(
       'section',
@@ -180,11 +226,9 @@ export function createDetails({
             'aria-label': t('find'),
             onChange: (e) => search(e.target.value),
           }),
-          button(t(adding ? 'cancel' : 'newModel'), () => add(!adding), { className: 'border' }),
         ),
       ),
       h('p', { className: 'muted' }, t('rule')),
-      failed && retry(),
       saved && notice(saved + ' · ' + t('saved')),
       h(
         'div',
@@ -205,7 +249,6 @@ export function createDetails({
           h(
             'tbody',
             null,
-            adding && h(PriceRow, { key: 'new', t, onSave: save }),
             rows.map(({ label }) =>
               h(PriceRow, {
                 key: 'model:' + label,
@@ -214,12 +257,13 @@ export function createDetails({
                 hidden: !label.includes(term),
                 rate: Object.hasOwn(rates, label) ? rates[label] : null,
                 onSave: save,
+                onReset: reset,
               }),
             ),
           ),
         ),
       ),
-      !adding && !rows.some(matches) && h('p', { className: 'muted' }, t('noMatch')),
+      !rows.some(matches) && h('p', { className: 'muted' }, t('noMatch')),
     )
   }
   function Breakdown({ rows, name, t, sort: preferred, onSort, onPick }) {
@@ -459,5 +503,5 @@ export function createDetails({
           ),
     )
   }
-  return { Prices, Breakdown, Habits, Overhead }
+  return { Prices, Breakdown, Habits, Overhead, CommunitySettings }
 }

@@ -13,7 +13,10 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { Pricing, normalize } from '../pricing.js'
 
-const fallback = JSON.parse(readFileSync(new URL('../prices.json', import.meta.url), 'utf8'))
+const fallback = {
+  holidays: JSON.parse(readFileSync(new URL('../holidays.json', import.meta.url), 'utf8')),
+  rates: {},
+}
 const rate = { input: 0.5, cacheRead: 0.02, cacheWrite: 0, output: 4, peak: 1.5 }
 const broken = [
   JSON.stringify({ holidays: ['2026-02-29'], rates: {} }),
@@ -78,13 +81,13 @@ test('normalization is shared, allows zero cache rates and validates every field
   assert.throws(() => normalize('Example', null), /price/)
 })
 
-test('first use initializes from the bundled pricing and a new model persists across restarts', (t) => {
+test('first use starts without any model prices and a new model persists across restarts', (t) => {
   const dir = setup(t),
     file = join(dir, 'pricing.json')
   const pricing = new Pricing(dir)
   assert.equal(pricing.file, file)
   assert.equal(pricing.warning, '')
-  assert.deepEqual(readFileSync(file), readFileSync(new URL('../prices.json', import.meta.url)))
+  assert.deepEqual(JSON.parse(readFileSync(file)), { format: 2, ...fallback })
   pricing.save(' Synthetic ', rate)
   const reopened = new Pricing(dir)
   reopened.save('Second', { ...rate, input: 1.25 })
@@ -110,13 +113,14 @@ test('legacy pricing reads defaults, keeps custom holidays, and preserves an emp
   assert.ok(pricing.holidays.has('2030-02-03'))
   assert.deepEqual(pricing.save('Example', rate), { model: 'example', rate })
   assert.deepEqual(JSON.parse(readFileSync(pricing.file)), {
+    format: 2,
     rates: { example: rate },
     holidays: ['2030-02-03'],
   })
   assert.deepEqual(names(dir), ['pricing.json'])
 })
 
-test('invalid files retain exact bytes and use built-ins until the first explicit save', (t) => {
+test('invalid files retain exact bytes and never invent prices before the first explicit save', (t) => {
   for (const bytes of broken) {
     const { dir, file } = brokenDir(t, bytes)
     const pricing = new Pricing(dir)
@@ -155,8 +159,11 @@ test('empty and non-UTF-8 files are backed up as raw bytes under unique names', 
     pricing.save('Example', rate)
     assert.equal(
       readFileSync(file, 'utf8'),
-      JSON.stringify({ holidays: fallback.holidays, rates: { ...fallback.rates, example: rate } }, null, 2) +
-        '\n',
+      JSON.stringify(
+        { format: 2, holidays: fallback.holidays, rates: { ...fallback.rates, example: rate } },
+        null,
+        2,
+      ) + '\n',
     )
     assert.deepEqual(backupData(dir), [bytes])
     assert.deepEqual(readdirSync(existing), [])

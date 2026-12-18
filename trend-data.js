@@ -1,5 +1,5 @@
 // Pure trend calculations shared with the trend view and its tests.
-// Time keys here are civil Beijing dates supplied by the ledger. UTC arithmetic avoids browser DST.
+// Time keys here are civil reporting dates supplied by the ledger. UTC arithmetic avoids browser DST.
 export const DAY = 86400000,
   parts = ['input', 'output', 'cacheRead', 'cacheWrite']
 export const barOptions = ['tokens', 'cost', 'requests', 'off'],
@@ -257,7 +257,16 @@ function scale(key, max) {
 }
 
 // One point of the line/bar series for bucket b with the running totals so far.
-function point(b, keys, { bars, line, cumulative }, state) {
+// Stack order is each bar's own visible values descending, bottom-first; ties keep parts order.
+export function stackOrder(bucket, bars, hidden = []) {
+  const values = bars === 'cost' ? bucket.costs : bucket
+  const visible = bars === 'requests' ? ['requests'] : parts.filter((k) => !hidden.includes(k))
+  return visible
+    .map((k, i) => ({ k, i, v: Number(values?.[k]) || 0 }))
+    .sort((a, b) => b.v - a.v || a.i - b.i)
+    .map(({ k }) => k)
+}
+function point(b, keys, { bars, line, cumulative, hidden }, state) {
   const values = bars === 'cost' ? b.costs : b
   const stack = keys.map((k) => values[k])
   let dot = line === 'off' ? null : b[line]
@@ -281,7 +290,9 @@ function point(b, keys, { bars, line, cumulative }, state) {
   }
   let height = 0
   for (const n of stack) height += n
-  return { stack, height, dot, ...(state.unpriced ? { partial: true } : {}) }
+  const point = { stack, height, dot, ...(state.unpriced ? { partial: true } : {}) }
+  if (keys.length > 1 && height > 0) point.order = stackOrder(b, bars, hidden)
+  return point
 }
 
 // Series for a sparse hourly window. Stored hours are computed once; points is a plain array of

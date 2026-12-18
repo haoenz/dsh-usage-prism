@@ -257,6 +257,7 @@ test('view-specific queries match full results including hourly, scope, empty-pr
 })
 test('worker uses a fresh consistent snapshot, status and cache after append and price writes', async (t) => {
   const { db } = setup(t)
+  db.save('deepseek-flash', { input: 1, output: 4, cacheRead: 0, cacheWrite: 0, peak: 1 })
   db.replace(header, [e(0)])
   db.status.updated = Date.now()
   const reader = new ReportReader(db)

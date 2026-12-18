@@ -21,9 +21,9 @@ export function activityLevels(values) {
 }
 
 export function activityGrid(year) {
-  const start = new Date(year, 0, 1);
-  const yearDay = (start.getDay() + 6) % 7; // Monday = 0
-  const totalDays = Math.round((new Date(year + 1, 0, 1) - start) / 86400000);
+  const start = new Date(Date.UTC(year, 0, 1));
+  const yearDay = (start.getUTCDay() + 6) % 7; // Monday = 0
+  const totalDays = Math.round((new Date(Date.UTC(year + 1, 0, 1)) - start) / 86400000);
   const weeks = Math.ceil((yearDay + totalDays) / 7);
   const CELL = 12, GAP = 3, STEP = CELL + GAP, LEFT = 28, TOP = 20;
   const gridH = 7 * STEP - GAP;
@@ -33,7 +33,7 @@ export function activityGrid(year) {
   return { start, yearDay, totalDays, weeks, CELL, STEP, LEFT, TOP, gridH, W, svg };
 }
 
-export function makeCharts(React) {
+export function makeCharts(React,displayCost,displayTokens=formatTokens) {
   var h = React.createElement;
   var FONT = 'inherit';
   var WEEKDAYS_ZH = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -46,7 +46,7 @@ export function makeCharts(React) {
   function pad2(n) { return n < 10 ? '0' + n : '' + n; }
 
   function fmtDay(d) {
-    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
   }
 
   function parseDay(s) {
@@ -55,8 +55,8 @@ export function makeCharts(React) {
     if (!m) return null;
     var y = +m[1], mo = +m[2], da = +m[3];
     if (mo < 1 || mo > 12 || da < 1 || da > 31) return null;
-    var d = new Date(y, mo - 1, da);
-    if (d.getFullYear() !== y || d.getMonth() !== mo - 1 || d.getDate() !== da) return null;
+    var d = new Date(Date.UTC(y, mo - 1, da));
+    if (d.getUTCFullYear() !== y || d.getUTCMonth() !== mo - 1 || d.getUTCDate() !== da) return null;
     return d;
   }
 
@@ -87,6 +87,7 @@ export function makeCharts(React) {
   function fmtValue(v, metric, zh, compact) {
     if (!isFinite(v) || v < 0) v = 0;
     if (metric === 'cost') {
+      if(displayCost)return displayCost(v,compact);
       if (compact) {
         if (v >= 10000) return '¥' + (v / 10000).toFixed(v >= 100000 ? 0 : 1) + (zh ? '万' : 'w');
         if (v >= 100) return '¥' + Math.round(v);
@@ -96,7 +97,7 @@ export function makeCharts(React) {
       }
       return '¥' + v.toFixed(2);
     }
-    return metric === 'requests' ? fmtInt(v) : formatTokens(v);
+    return metric === 'requests' ? fmtInt(v) : displayTokens(v);
   }
 
 
@@ -112,7 +113,7 @@ export function makeCharts(React) {
     props = props || {};
     var days = props.days;
     var metric = ['cost', 'requests'].includes(props.metric) ? props.metric : 'tokens';
-    var year = Number(props.year) || (new Date()).getFullYear();
+    var year = Number(props.year) || (new Date()).getUTCFullYear();
     var zh = !!props.zh;
     var label = metricLabel(metric, zh);
     function describe(info) {
@@ -120,14 +121,14 @@ export function makeCharts(React) {
     }
     var onDay = typeof props.onDay === 'function' ? props.onDay : null;
     var daysMap = normDays(days, metric);
-    var today = new Date(Date.now() + 28800000).toISOString().slice(0, 10);
+    var today = props.today || fmtDay(new Date());
 
     var { start, yearDay, totalDays, weeks, CELL, STEP, LEFT, TOP, gridH, W, svg } = activityGrid(year);
 
     var vals = [];
     var totalVal = 0;
     for (var di = 0; di < totalDays; di++) {
-      var dd = new Date(year, 0, 1 + di);
+      var dd = new Date(Date.UTC(year, 0, 1 + di));
       var key = fmtDay(dd);
       var rec = daysMap[key];
       var v = rec ? rec.v : 0;
@@ -147,7 +148,7 @@ export function makeCharts(React) {
     var monthLabels = [];
     var lastCol = -10;
     for (var mi = 0; mi < 12; mi++) {
-      var first = new Date(year, mi, 1);
+      var first = new Date(Date.UTC(year, mi, 1));
       var off = Math.round((first - start) / 86400000);
       var col = Math.floor((yearDay + off) / 7);
       if (col - lastCol < 2) continue;
@@ -161,8 +162,8 @@ export function makeCharts(React) {
     for (var wi = 0; wi < weeks; wi += stepW) {
       var wx = LEFT + wi * STEP;
       if (wx + 24 > W) break;
-      var wdate = new Date(year, 0, 1 + wi * 7 - yearDay);
-      weekLabels.push({ col: wi, x: wx, text: (wdate.getMonth() + 1) + '/' + wdate.getDate() });
+      var wdate = new Date(Date.UTC(year, 0, 1 + wi * 7 - yearDay));
+      weekLabels.push({ col: wi, x: wx, text: (wdate.getUTCMonth() + 1) + '/' + wdate.getUTCDate() });
     }
 
     var [cursor, point] = React.useState(null);

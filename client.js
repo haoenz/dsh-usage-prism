@@ -11,9 +11,9 @@ var prism = (() => {
   };
   var __copyProps = (to, from, except, desc) => {
     if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+      for (let key3 of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key3) && key3 !== except)
+          __defProp(to, key3, { get: () => from[key3], enumerable: !(desc = __getOwnPropDesc(from, key3)) || desc.enumerable });
     }
     return to;
   };
@@ -24,6 +24,362 @@ var prism = (() => {
   __export(client_entry_exports, {
     create: () => create
   });
+
+  // display.js
+  var CNY_PER_USD = 6.7;
+  var key = "usage-prism.display.v1";
+  function normalizeDisplay(raw) {
+    const showCost = raw?.showCost !== false, showRequests = raw?.showRequests === true;
+    return {
+      currency: raw?.currency === "USD" ? "USD" : "CNY",
+      digits: [2, 3, 4].includes(raw?.digits) ? raw.digits : 2,
+      compact: raw?.compact !== false,
+      showTokens: raw?.showTokens !== false || !showCost && !showRequests,
+      showCost,
+      showRequests
+    };
+  }
+  function formatAmount(value, settings, axis = false) {
+    const usd = settings.currency === "USD";
+    const amount = usd ? value / CNY_PER_USD : value, symbol = usd ? "$" : "¥";
+    if (axis && amount >= 1e3)
+      return symbol + new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 }).format(amount);
+    if (amount > 0 && amount < 10 ** -settings.digits)
+      return axis ? symbol + Number(amount.toPrecision(2)) : "<" + symbol + (10 ** -settings.digits).toFixed(settings.digits);
+    return symbol + amount.toFixed(settings.digits);
+  }
+  function createDisplay(React) {
+    function read() {
+      try {
+        return normalizeDisplay(JSON.parse(localStorage.getItem(key)));
+      } catch {
+        return normalizeDisplay();
+      }
+    }
+    let prefs = read();
+    const listeners = /* @__PURE__ */ new Set();
+    const current = () => prefs;
+    const update = (next) => {
+      prefs = next;
+      for (const fn of listeners) fn();
+    };
+    const sync = (e) => {
+      if (!e.key || e.key === key) update(read());
+    };
+    function subscribe(fn) {
+      if (!listeners.size) {
+        window.addEventListener("storage", sync);
+        if (!prefs.unsaved) prefs = read();
+      }
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+        if (!listeners.size) window.removeEventListener("storage", sync);
+      };
+    }
+    function select(field, value) {
+      const next = normalizeDisplay({ ...prefs, [field]: value });
+      try {
+        localStorage.setItem(key, JSON.stringify(next));
+      } catch {
+        next.unsaved = true;
+      }
+      update(next);
+    }
+    return { current, select, useDisplay: () => React.useSyncExternalStore(subscribe, current) };
+  }
+
+  // settings-view.js
+  var DIGITS = [2, 3, 4];
+  var CURRENCIES = ["CNY", "USD"];
+  function createSettingsView(React) {
+    const { createElement: h, useId, useMemo, useState } = React;
+    function Field({ label, children }) {
+      return h("label", { className: "pref-field" }, h("span", null, label), children);
+    }
+    function Check({ label, checked, disabled, title, onChange }) {
+      const id = useId();
+      return h(
+        "label",
+        {
+          className: "pref-check",
+          htmlFor: id,
+          title,
+          "data-disabled": disabled ? "true" : void 0
+        },
+        h("input", {
+          id,
+          type: "checkbox",
+          checked: !!checked,
+          disabled: !!disabled,
+          onChange: (e) => {
+            if (!disabled) onChange(e.target.checked);
+          }
+        }),
+        h("span", null, label)
+      );
+    }
+    function Select({ label, value, options, onChange }) {
+      return h(
+        Field,
+        { label },
+        h(
+          "select",
+          { value: value ?? "", onChange: (e) => onChange(e.target.value) },
+          options.map((o) => h("option", { key: String(o.value), value: o.value }, o.label))
+        )
+      );
+    }
+    function DisplaySection({ t, prefs, change }) {
+      const currency = prefs.currency === "USD" ? "USD" : "CNY";
+      const digits = DIGITS.includes(prefs.digits) ? prefs.digits : 2;
+      return h(
+        "section",
+        { className: "usi-pref-section", "data-section": "display" },
+        h("h2", null, t("prefDisplayTitle")),
+        h(
+          "div",
+          { className: "pref-grid" },
+          h(Select, {
+            label: t("prefCurrency"),
+            value: currency,
+            options: CURRENCIES.map((c) => ({
+              value: c,
+              label: t("prefCurrency_" + c)
+            })),
+            onChange: (v) => change("currency", v)
+          }),
+          h(Select, {
+            label: t("prefDigits"),
+            value: digits,
+            options: DIGITS.map((n) => ({ value: n, label: t("prefDigits_" + n) })),
+            onChange: (v) => change("digits", Number(v))
+          }),
+          h(Check, {
+            label: t("prefCompact"),
+            checked: prefs.compact !== false,
+            title: t("prefCompactHint"),
+            onChange: (v) => change("compact", v)
+          })
+        ),
+        h("small", null, t("prefPriceNote") + "1 USD = " + CNY_PER_USD + " CNY")
+      );
+    }
+    function SidebarSection({ t, prefs, change }) {
+      const tokens = prefs.showTokens !== false;
+      const cost = prefs.showCost !== false;
+      const requests = !!prefs.showRequests;
+      return h(
+        "section",
+        { className: "usi-pref-section", "data-section": "sidebar" },
+        h("h2", null, t("prefSidebarTitle")),
+        h(
+          "div",
+          { className: "pref-checks", role: "group", "aria-label": t("prefSidebarTitle") },
+          h(Check, {
+            label: t("prefShowTokens"),
+            checked: tokens,
+            disabled: tokens && !cost && !requests,
+            onChange: (v) => change("showTokens", v)
+          }),
+          h(Check, {
+            label: t("prefShowCost"),
+            checked: cost,
+            disabled: cost && !tokens && !requests,
+            onChange: (v) => change("showCost", v)
+          }),
+          h(Check, {
+            label: t("prefShowRequests"),
+            checked: requests,
+            disabled: requests && !cost && !tokens,
+            onChange: (v) => change("showRequests", v)
+          })
+        ),
+        h("small", null, t("prefSidebarNote"))
+      );
+    }
+    function ExcludedSection({ t, prefs, change, catalog }) {
+      const excluded = useMemo(
+        () => Array.isArray(prefs.excluded) ? [...new Set(prefs.excluded.filter((x) => typeof x === "string" && x))] : [],
+        [prefs.excluded]
+      );
+      const current = catalog.providers ?? [];
+      const historical = useMemo(() => {
+        const known = new Set(current);
+        return excluded.filter((id) => !known.has(id));
+      }, [excluded, current]);
+      const picked = new Set(excluded);
+      const toggle = (id, on) => {
+        if (on) {
+          if (picked.has(id)) return;
+          change("excluded", [...excluded, id]);
+        } else {
+          change(
+            "excluded",
+            excluded.filter((x) => x !== id)
+          );
+        }
+      };
+      const row = (id, keep) => h(
+        "li",
+        {
+          key: (keep ? "old:" : "new:") + id,
+          className: "pref-option" + (keep ? " pref-option-history" : "")
+        },
+        h(Check, {
+          label: id,
+          checked: picked.has(id),
+          title: keep ? t("prefExcludedHistoryHint") : void 0,
+          onChange: (v) => toggle(id, v)
+        }),
+        keep && h("small", { className: "pref-tag" }, t("prefExcludedHistoryTag"))
+      );
+      const empty = !current.length && !historical.length;
+      return h(
+        "section",
+        { className: "usi-pref-section", "data-section": "excluded" },
+        h("h2", null, t("prefExcludedTitle") + (excluded.length ? " · " + excluded.length : "")),
+        h("small", null, t("prefExcludedNote")),
+        empty ? h("p", { className: "muted" }, t("prefExcludedEmpty")) : h(
+          "ul",
+          { className: "pref-options", "aria-label": t("prefExcludedTitle") },
+          current.map((id) => row(id, false)),
+          historical.map((id) => row(id, true))
+        )
+      );
+    }
+    function AliasSection({ t, prefs, change, catalog }) {
+      const models = catalog.models ?? [];
+      const targets = catalog.targets ?? [];
+      const stored = prefs.aliases && typeof prefs.aliases === "object" && !Array.isArray(prefs.aliases) ? prefs.aliases : {};
+      const entries2 = useMemo(
+        () => Object.entries(stored).filter(
+          ([src, tgt]) => typeof src === "string" && src && typeof tgt === "string" && tgt
+        ),
+        [stored]
+      );
+      const sources = useMemo(
+        () => [.../* @__PURE__ */ new Set([...models, ...entries2.map(([src]) => src)])],
+        [models, entries2]
+      );
+      const [source, setSource] = useState("");
+      const [target, setTarget] = useState("");
+      const srcValue = sources.includes(source) ? source : "";
+      const tgtValue = targets.includes(target) && source !== target ? target : "";
+      const choices = (items) => [
+        { value: "", label: t(items.length ? "prefAliasPick" : "prefAliasNoModels") },
+        ...items.map((m) => ({ value: m, label: m }))
+      ];
+      const existing = Object.hasOwn(stored, srcValue);
+      const canAdd = !!srcValue && !!tgtValue && !existing && srcValue !== tgtValue;
+      const add = () => {
+        if (!canAdd) return;
+        change("aliases", { ...stored, [srcValue]: tgtValue });
+      };
+      const remove = (key3) => {
+        const next = { ...stored };
+        delete next[key3];
+        change("aliases", next);
+      };
+      const targetOptions = (current) => targets.includes(current) ? targets : [current, ...targets];
+      return h(
+        "section",
+        { className: "usi-pref-section", "data-section": "match" },
+        h("h2", null, t("prefMatchTitle")),
+        h("small", null, t("prefMatchIntro")),
+        h(
+          "div",
+          { className: "pref-checks", role: "group", "aria-label": t("prefMatchTitle") },
+          h(Check, {
+            label: t("prefCommunityAliases"),
+            checked: !!prefs.communityAliases,
+            title: t("prefCommunityAliasesHint"),
+            onChange: (v) => change("communityAliases", v)
+          }),
+          h(Check, {
+            label: t("prefStripPrefix"),
+            checked: !!prefs.stripPrefix,
+            title: t("prefStripPrefixHint"),
+            onChange: (v) => change("stripPrefix", v)
+          })
+        ),
+        h("small", null, t("prefStripPrefixHint")),
+        h("small", null, t("prefAliasNote")),
+        h(
+          "div",
+          { className: "pref-alias-add" },
+          h(Select, {
+            label: t("prefAliasSource"),
+            value: srcValue,
+            options: choices(sources),
+            onChange: (v) => {
+              setSource(v);
+              setTarget("");
+            }
+          }),
+          h(Select, {
+            label: t("prefAliasTarget"),
+            value: tgtValue,
+            options: choices(targets.filter((id) => id !== srcValue)),
+            onChange: setTarget
+          }),
+          h(
+            "button",
+            {
+              type: "button",
+              className: "border",
+              disabled: !canAdd,
+              title: existing ? t("prefAliasExists") : void 0,
+              onClick: add
+            },
+            t(existing ? "prefAliasExists" : "prefAliasAdd")
+          )
+        ),
+        entries2.length ? h(
+          "ul",
+          { className: "pref-alias-list", "aria-label": t("prefAliasesTitle") },
+          entries2.map(
+            ([src, tgt]) => h(
+              "li",
+              { key: src, className: "pref-alias-row" },
+              h("span", { style: { overflowWrap: "anywhere" } }, src),
+              h("span", { className: "pref-alias-arrow", "aria-hidden": true }, "→"),
+              h(Select, {
+                label: t("prefAliasTarget"),
+                value: tgt,
+                options: targetOptions(tgt).filter((m) => m !== src).map((m) => ({ value: m, label: m })),
+                onChange: (v) => {
+                  if (v) change("aliases", { ...stored, [src]: v });
+                }
+              }),
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "border",
+                  onClick: () => remove(src),
+                  "aria-label": t("prefAliasRemove") + " · " + src
+                },
+                t("prefAliasRemove")
+              )
+            )
+          )
+        ) : null
+      );
+    }
+    function SettingsView({ t, prefs = {}, change, catalog = {} }) {
+      const cat = catalog;
+      return h(
+        "div",
+        { className: "usi-pref" },
+        h(DisplaySection, { t, prefs, change }),
+        h(SidebarSection, { t, prefs, change }),
+        h(ExcludedSection, { t, prefs, change, catalog: cat }),
+        h(AliasSection, { t, prefs, change, catalog: cat })
+      );
+    }
+    return SettingsView;
+  }
 
   // detail-views.js
   function createDetails({
@@ -45,37 +401,98 @@ var prism = (() => {
     sortRows: sortRows2,
     defaultSort: defaultSort2
   }) {
-    function heading(key, text, sort, onSort) {
-      const active = sort.key === key;
+    function heading(key3, text, sort, onSort) {
+      const active = sort.key === key3;
       const direction = active ? sort.ascending ? "ascending" : "descending" : void 0;
       return h(
         "th",
-        { key, scope: "col", "aria-sort": direction },
+        { key: key3, scope: "col", "aria-sort": direction },
         h(
           "button",
-          { type: "button", className: "sort-head", onClick: () => onSort(nextSort2(sort, key)) },
+          { type: "button", className: "sort-head", onClick: () => onSort(nextSort2(sort, key3)) },
           text,
           h("span", { "aria-hidden": true }, active ? sort.ascending ? "↑" : "↓" : "↕")
         )
       );
     }
-    const { createElement: h, useState, useEffect } = React;
-    function PriceRow({ t, model, rate, hidden, onSave }) {
+    const { createElement: h, useState } = React;
+    function CommunitySettings({ t, info = {}, changed }) {
+      const [pending, setPending] = useState(false), [failed, setFailed] = useState(false);
+      const busy = pending || info.busy;
+      async function sync() {
+        if (busy) return;
+        setPending(true);
+        setFailed(false);
+        try {
+          const result = await api2("", { action: "syncPrices" });
+          setFailed(result.failed);
+          await changed();
+        } catch {
+          setFailed(true);
+        } finally {
+          setPending(false);
+        }
+      }
+      return h(
+        "section",
+        null,
+        h(
+          "header",
+          null,
+          line(
+            h("h2", null, t("communityTitle")),
+            h(
+              "a",
+              {
+                href: "https://github.com/LaoYueHanNi/model-price-table",
+                target: "_blank",
+                rel: "noopener noreferrer",
+                className: "community-link",
+                "aria-label": t("sourceLink") + " · " + t("communityTitle")
+              },
+              t("sourceLink")
+            )
+          ),
+          button(t(busy ? "syncing" : "syncPrices"), sync, { className: "border", disabled: busy })
+        ),
+        h("p", { className: "muted" }, t("communityHelp")),
+        h(
+          "div",
+          { role: "status" },
+          busy ? t("syncing") : info.count ? `model-price-table · v${info.version} · ${t("models")} ${info.count} · ${t("lastSync")} ${new Date(info.synced).toLocaleString()}` : t("noCommunity")
+        ),
+        !busy && (failed || info.failed) && notice(t("syncPriceFailed"))
+      );
+    }
+    function PriceRow({ t, model, rate, hidden, onSave, onReset }) {
       const form = React.useId();
       const [draft, edit] = useState({}), [saving, lock] = useState(false), [error, fail] = useState("");
-      const name = model || draft.model || "", label = model || t("newModel");
+      const label = model;
       const value = (k) => draft[k] ?? rate?.[k] ?? (k === "peak" ? 1 : "");
       const change = (e) => {
         edit({ ...draft, [e.target.name]: e.target.value });
         fail("");
       };
+      async function reset() {
+        if (saving || !window.confirm(t("resetPriceConfirm") + " · " + model)) return;
+        lock(true);
+        fail("");
+        try {
+          await onReset(model);
+          edit({});
+        } catch (e) {
+          fail(e.message === "pricing-changed" ? "priceConflict" : "saveError");
+        } finally {
+          lock(false);
+        }
+      }
       async function submit(e) {
         e.preventDefault();
         if (saving) return;
         lock(true);
         fail("");
         try {
-          await onSave(priceUpdate2(name, Object.fromEntries(fields2.map((k) => [k, value(k)]))), !model);
+          await onSave(priceUpdate2(model, Object.fromEntries(fields2.map((k) => [k, value(k)]))));
           edit({});
         } catch (e2) {
           fail(
@@ -91,19 +508,15 @@ var prism = (() => {
         h(
           "td",
           null,
-          model ? h("span", null, model) : h("input", {
-            form,
-            name: "model",
-            value: name,
-            autoFocus: true,
-            required: true,
-            maxLength: 200,
-            placeholder: t("model"),
-            "aria-label": t("model"),
-            onChange: change,
-            disabled: saving
-          }),
-          model && !rate && h("small", null, t("emptyPrice"))
+          h("span", null, model),
+          h(
+            "small",
+            null,
+            t(
+              !rate ? "emptyPrice" : !rate.community ? "manualRate" : rate.variable ? "variableRate" : "communityRate"
+            ),
+            rate?.matched && " · " + t("mappedPrice") + " " + rate.matched
+          )
         ),
         fields2.map(
           (k) => h(
@@ -141,41 +554,26 @@ var prism = (() => {
               },
               t(saving ? "saving" : "save")
             ),
+            rate && !rate.matched && !rate.community && button(t("resetPrice"), reset, { disabled: saving }),
             error && h("small", { role: "alert" }, t(error))
           )
         )
       );
     }
-    function Prices({ t, changed, missing, tick }) {
-      const [rates, setRates] = useState(null), [failed, setFailed] = useState(false);
-      const [query, search] = useState(""), [adding, add] = useState(false), [saved, notify] = useState("");
+    function Prices({ t, changed, missing, rates }) {
+      const [query, search] = useState(""), [saved, notify] = useState("");
       const [sort, setSort] = useState({ key: "label", ascending: true });
-      useEffect(() => {
-        const c = new AbortController();
-        api2("?action=prices", null, c.signal).then((r) => {
-          if (!c.signal.aborted) {
-            setRates(r);
-            setFailed(false);
-          }
-        }).catch(() => {
-          if (!c.signal.aborted) setFailed(true);
-        });
-        return () => c.abort();
-      }, [tick]);
-      const retry = () => notice(line(t("failed"), button(t("retry"), changed, { className: "border" })));
-      if (!rates) return failed ? retry() : notice(t("loading"));
       const rows = priceRows2(rates, missing, sort), term = modelId2(query);
       const matches = (r) => r.label.includes(term);
-      async function save(update, isNew) {
-        if (isNew && rows.some((r) => r.label === update.model)) throw Error("duplicate");
-        const { model, rate } = await api2("", update);
-        setRates((prev) => ({ ...prev, [model]: rate }));
-        if (isNew) {
-          add(false);
-          search("");
-        }
-        notify(model);
+      async function reset(model) {
+        await api2("", { action: "resetPrice", model });
+        notify("");
         changed();
+      }
+      async function save(update) {
+        const { model } = await api2("", update);
+        notify(model);
+        await changed();
       }
       return h(
         "section",
@@ -191,12 +589,10 @@ var prism = (() => {
               placeholder: t("find"),
               "aria-label": t("find"),
               onChange: (e) => search(e.target.value)
-            }),
-            button(t(adding ? "cancel" : "newModel"), () => add(!adding), { className: "border" })
+            })
           )
         ),
         h("p", { className: "muted" }, t("rule")),
-        failed && retry(),
         saved && notice(saved + " · " + t("saved")),
         h(
           "div",
@@ -217,7 +613,6 @@ var prism = (() => {
             h(
               "tbody",
               null,
-              adding && h(PriceRow, { key: "new", t, onSave: save }),
               rows.map(
                 ({ label }) => h(PriceRow, {
                   key: "model:" + label,
@@ -225,13 +620,14 @@ var prism = (() => {
                   model: label,
                   hidden: !label.includes(term),
                   rate: Object.hasOwn(rates, label) ? rates[label] : null,
-                  onSave: save
+                  onSave: save,
+                  onReset: reset
                 })
               )
             )
           )
         ),
-        !adding && !rows.some(matches) && h("p", { className: "muted" }, t("noMatch"))
+        !rows.some(matches) && h("p", { className: "muted" }, t("noMatch"))
       );
     }
     function Breakdown({ rows, name, t, sort: preferred, onSort, onPick }) {
@@ -428,7 +824,161 @@ var prism = (() => {
         )
       );
     }
-    return { Prices, Breakdown, Habits, Overhead };
+    return { Prices, Breakdown, Habits, Overhead, CommunitySettings };
+  }
+
+  // time-zones.js
+  var beijing = "Asia/Shanghai";
+  function zoneName(value) {
+    if (typeof value !== "string" || !value || value.length > 80 || /^[+-]/.test(value)) throw Error("timezone");
+    try {
+      return new Intl.DateTimeFormat("en", { timeZone: value }).resolvedOptions().timeZone;
+    } catch {
+      throw Error("timezone");
+    }
+  }
+  function clock(zone) {
+    const format = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" });
+    const offsets = /* @__PURE__ */ new Map();
+    function offset(time) {
+      const text = format.formatToParts(time).find((p) => p.type === "timeZoneName").value;
+      if (text === "GMT") return 0;
+      const [h, m, s = 0] = text.slice(4).split(":").map(Number);
+      return (text[3] === "-" ? -1 : 1) * (h * 3600 + m * 60 + s) * 1e3;
+    }
+    function offsetAt(time) {
+      if (zone === "UTC") return 0;
+      if (zone === beijing && time >= Date.UTC(1992, 0, 1)) return 288e5;
+      const start = Math.floor(time / 36e5) * 36e5;
+      if (!offsets.has(start)) {
+        const first = offset(start);
+        if (offsets.size >= 16384) offsets.clear();
+        offsets.set(start, first === offset(start + 3599999) ? first : null);
+      }
+      return offsets.get(start) ?? offset(time);
+    }
+    let prev, value;
+    return (time) => {
+      if (time === prev) return value;
+      const date = new Date(time + offsetAt(time));
+      const hour = date.getUTCHours(), week = date.getUTCDay();
+      value = {
+        day: date.toISOString().slice(0, 10),
+        hour,
+        weekday: week || 7,
+        minute: hour * 60 + date.getUTCMinutes(),
+        block: Math.floor(date.getUTCMinutes() / 10),
+        peak: week > 0 && week < 6 && (hour >= 9 && hour < 12 || hour >= 14 && hour < 18)
+      };
+      prev = time;
+      return value;
+    };
+  }
+
+  // zone-controls.js
+  var key2 = "usage-prism.zones.v1";
+  var defaultSettings = { timeZone: "", billingZone: beijing };
+  function readZones(get = () => localStorage.getItem(key2)) {
+    try {
+      const settings = JSON.parse(get());
+      return {
+        timeZone: settings.timeZone ? zoneName(settings.timeZone) : "",
+        billingZone: zoneName(settings.billingZone)
+      };
+    } catch {
+      return defaultSettings;
+    }
+  }
+  function createZoneControls(React) {
+    const { createElement: h, useSyncExternalStore } = React;
+    let settings = readZones();
+    const listeners = /* @__PURE__ */ new Set();
+    const snapshot = () => settings;
+    function update(value) {
+      settings = value;
+      for (const fn of listeners) fn();
+    }
+    function sync(e) {
+      if (!e.key || e.key === key2) update(readZones());
+    }
+    function subscribe(fn) {
+      if (!listeners.size) {
+        window.addEventListener("storage", sync);
+        if (!settings.unsaved) settings = readZones();
+      }
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+        if (!listeners.size) window.removeEventListener("storage", sync);
+      };
+    }
+    function select(field, value) {
+      const next = { timeZone: settings.timeZone, billingZone: settings.billingZone, [field]: value };
+      try {
+        localStorage.setItem(key2, JSON.stringify(next));
+      } catch {
+        next.unsaved = true;
+      }
+      update(next);
+    }
+    function useZones() {
+      const config = useSyncExternalStore(subscribe, snapshot);
+      const system = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      const timeZone = config.timeZone || system;
+      const local = React.useMemo(() => clock(timeZone), [timeZone]);
+      return {
+        config,
+        system,
+        today: local(Date.now()).day,
+        params: { timeZone, billingZone: config.billingZone }
+      };
+    }
+    function ZoneControl({ t, zones }) {
+      const { config, params, system } = zones;
+      const label = (z) => z === beijing ? t("beijing") : z.replaceAll("_", " ");
+      function picker(field, name) {
+        const options = /* @__PURE__ */ new Set([
+          beijing,
+          "UTC",
+          system,
+          params.timeZone,
+          params.billingZone,
+          ...Intl.supportedValuesOf?.("timeZone") ?? [
+            "Asia/Tokyo",
+            "Europe/London",
+            "America/New_York",
+            "America/Los_Angeles"
+          ]
+        ]);
+        return h(
+          "label",
+          null,
+          t(name),
+          h(
+            "select",
+            { value: config[field], onChange: (e) => select(field, e.target.value) },
+            field === "timeZone" && h("option", { value: "" }, t("followSystem") + " · " + label(system)),
+            [...options].map(
+              (z) => h("option", { key: z, value: z }, z === beijing ? t("beijing") + " · " + z : z)
+            )
+          )
+        );
+      }
+      return h(
+        "section",
+        { className: "zone-control" },
+        h("h2", null, t("zones")),
+        h(
+          "div",
+          { className: "zone-select" },
+          picker("timeZone", "statZone"),
+          picker("billingZone", "billZone")
+        ),
+        h("small", null, t("zoneNote")),
+        config.unsaved && h("small", { role: "alert" }, t("notStored"))
+      );
+    }
+    return { useZones, ZoneControl };
   }
 
   // hooks.js
@@ -469,7 +1019,11 @@ var prism = (() => {
         current = { ...current, offline: true };
       }
       for (const listener of listeners) listener();
-      if (!c.signal.aborted) timer = setTimeout(poll, current.offline ? 6e3 : current.busy ? 2200 : 2e4);
+      if (!c.signal.aborted)
+        timer = setTimeout(
+          poll,
+          current.offline ? 6e3 : current.busy || current.community?.busy ? 2200 : 2e4
+        );
     }
     function subscribe(listener) {
       listeners.add(listener);
@@ -545,41 +1099,41 @@ var prism = (() => {
   }
   var defaultSort = { key: "tokens", ascending: false };
   var namesOrder = new Intl.Collator(void 0, { numeric: true, sensitivity: "base" });
-  function routeOptions(pairs, key, selection) {
+  function routeOptions(pairs, key3, selection) {
     const values = /* @__PURE__ */ new Set();
     for (const pair of pairs) {
-      if (key === "model" && selection.provider != null && selection.provider !== pair.provider) continue;
-      values.add(pair[key]);
+      if (key3 === "model" && selection.provider != null && selection.provider !== pair.provider) continue;
+      values.add(pair[key3]);
     }
-    if (selection[key] != null) values.add(selection[key]);
+    if (selection[key3] != null) values.add(selection[key3]);
     return [...values].sort(namesOrder.compare);
   }
-  function selectRoute(pairs, current, key, value) {
+  function selectRoute(pairs, current, key3, value) {
     const next = { ...current };
-    if (value == null) delete next[key];
-    else next[key] = value;
-    if (key === "provider" && next.provider != null && next.model != null && !pairs.some((p) => p.provider === next.provider && p.model === next.model))
+    if (value == null) delete next[key3];
+    else next[key3] = value;
+    if (key3 === "provider" && next.provider != null && next.model != null && !pairs.some((p) => p.provider === next.provider && p.model === next.model))
       delete next.model;
     return next;
   }
-  function nextSort(current, key) {
-    return { key, ascending: current.key === key ? !current.ascending : key === "label" };
+  function nextSort(current, key3) {
+    return { key: key3, ascending: current.key === key3 ? !current.ascending : key3 === "label" };
   }
-  function metricValue(r, key) {
-    if (key === "hit") {
+  function metricValue(r, key3) {
+    if (key3 === "hit") {
       const input = r.input + r.cacheRead + r.cacheWrite;
       return input ? 100 * r.cacheRead / input : null;
     }
-    if (key === "speed") return r.ms ? 1e3 * r.generated / r.ms : null;
-    if (key === "cost" && r.unpriced && r.unpriced === r.requests) return null;
-    return r[key];
+    if (key3 === "speed") return r.ms ? 1e3 * r.generated / r.ms : null;
+    if (key3 === "cost" && r.unpriced && r.unpriced === r.requests) return null;
+    return r[key3];
   }
-  function sortRows(rows, { key, ascending } = defaultSort, label = (r) => r.label) {
-    const value = key === "label" ? label : (r) => metricValue(r, key);
+  function sortRows(rows, { key: key3, ascending } = defaultSort, label = (r) => r.label) {
+    const value = key3 === "label" ? label : (r) => metricValue(r, key3);
     return [...rows].sort((a, b) => {
       const x = value(a), y = value(b);
       if (x == null || y == null) return Number(x == null) - Number(y == null);
-      const diff = key === "label" ? namesOrder.compare(x, y) : x - y;
+      const diff = key3 === "label" ? namesOrder.compare(x, y) : x - y;
       return ascending ? diff : -diff;
     });
   }
@@ -616,21 +1170,25 @@ var prism = (() => {
   function priceUpdate(model, values) {
     const result = { action: "save", model: modelId(model) };
     if (!result.model || result.model.length > 200) throw Error("model");
-    for (const key of fields) {
-      const raw = values[key], n = Number(raw);
-      if (raw == null || String(raw).trim() === "" || !Number.isFinite(n) || n < (key === "peak" ? 1 : 0) || n > 1e6)
+    for (const key3 of fields) {
+      const raw = values[key3], n = Number(raw);
+      if (raw == null || String(raw).trim() === "" || !Number.isFinite(n) || n < (key3 === "peak" ? 1 : 0) || n > 1e6)
         throw Error("price");
-      result[key] = n;
+      result[key3] = n;
     }
     return result;
   }
   function plugin(React, css, strings, makeCharts2, { createTrend: createTrend2, readTrend: readTrend2, resolveGrain: resolveGrain2, createHabitView: createHabitView2, activityLevels: activityLevels2 }) {
     const { createElement: h, useState } = React;
-    const { Heatmap, formatTokens: short } = makeCharts2(React);
-    const Trend = createTrend2(React, short, useHours);
-    const HabitView = createHabitView2(React, short, activityLevels2);
+    const display = createDisplay(React);
+    const SettingsView = createSettingsView(React);
+    const short = (v) => display.current().compact ? formatTokens2(v) : v.toLocaleString("en-US");
+    const displayCost = (v, axis) => formatAmount(v, display.current(), axis);
+    const { Heatmap, formatTokens: formatTokens2 } = makeCharts2(React, displayCost, short);
+    const Trend = createTrend2(React, short, useHours, displayCost);
+    const HabitView = createHabitView2(React, short, activityLevels2, displayCost);
     const id = "usage-prism";
-    const day = (ms) => new Date(ms + 288e5).toISOString().slice(0, 10);
+    const { useZones, ZoneControl } = createZoneControls(React);
     const hit = (r) => {
       const v = metricValue(r, "hit");
       return v == null ? "—" : v.toFixed(1) + "%";
@@ -639,28 +1197,13 @@ var prism = (() => {
       const v = metricValue(r, "speed");
       return v == null ? "—" : v.toFixed(1) + " t/s";
     };
-    const money = (r) => r.unpriced && r.unpriced === r.requests ? "—" : "¥" + r.cost.toFixed(2) + (r.unpriced ? " *" : "");
+    const money = (r) => r.unpriced && r.unpriced === r.requests ? "—" : displayCost(r.cost) + (r.unpriced ? " *" : "");
     const button = (text, onClick, props = {}) => h("button", { type: "button", onClick, ...props }, text);
     const notice = (text) => text ? h("div", { className: "notice", role: "status" }, text) : null;
     const line = (...children) => h("div", { className: "row" }, ...children);
     const style = () => h("style", null, css);
-    const icon = () => h(
-      "svg",
-      {
-        width: 18,
-        height: 18,
-        viewBox: "0 0 36 36",
-        "aria-hidden": true,
-        fill: "none",
-        stroke: "currentColor",
-        strokeWidth: 2.8,
-        strokeLinecap: "round",
-        strokeLinejoin: "round"
-      },
-      h("path", { d: "M16 5 4 27h24L16 5ZM8 20h7l16-7.5M25 20h6m-4 3.5 4 1.5" })
-    );
     const { api: api2, useReport, useStatus, poll } = createHooks(React);
-    const { Prices, Breakdown, Habits, Overhead } = createDetails({
+    const { Prices, Breakdown, Habits, Overhead, CommunitySettings } = createDetails({
       React,
       api: api2,
       button,
@@ -693,16 +1236,65 @@ var prism = (() => {
       const [settings, configure] = useState(readTrend2), [useAuto, setAuto] = useState(auto);
       const choice = useAuto ? "auto" : settings.grain;
       const grain = resolveGrain2(props.from, props.to, choice);
-      const setSettings = (next, key) => {
+      const setSettings = (next, key3) => {
         configure(next);
-        if (key === "grain") setAuto(false);
+        if (key3 === "grain") setAuto(false);
       };
       return h(Trend, { ...props, settings, setSettings, grain, choice });
     }
+    const spinner = () => h(
+      "svg",
+      {
+        key: "spinner",
+        className: "usi-spinner",
+        width: 14,
+        height: 14,
+        viewBox: "0 0 16 16",
+        "aria-hidden": true
+      },
+      h("circle", {
+        cx: 8,
+        cy: 8,
+        r: 6,
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 2,
+        opacity: 0.18
+      }),
+      h(
+        "path",
+        {
+          d: "M8 2a6 6 0 0 1 6 6",
+          fill: "none",
+          stroke: "currentColor",
+          strokeWidth: 2.3,
+          strokeLinecap: "round"
+        },
+        h("animateTransform", {
+          attributeName: "transform",
+          type: "rotate",
+          from: "0 8 8",
+          to: "360 8 8",
+          dur: "0.8s",
+          repeatCount: "indefinite"
+        })
+      )
+    );
     function Badge({ wide, t, open }) {
       const status = useStatus();
-      const { data, error } = useReport("?action=today", status.revision + ":" + day(Date.now()));
-      const label = error || status.offline ? t("failed") : !data ? t("loading") : `${short(data.total.tokens)} · ${money(data.total)}`;
+      const prefs = display.useDisplay();
+      const { params, today } = useZones();
+      const { data, error } = useReport(
+        "?action=today&" + new URLSearchParams(params),
+        status.revision + ":" + today
+      );
+      const loading = !data && !error && !status.offline;
+      const busy = status.busy || loading;
+      const label = error || status.offline ? t("failed") : !data ? t("loading") : [
+        prefs.showTokens && short(data.total.tokens),
+        prefs.showCost && money(data.total),
+        prefs.showRequests && data.total.requests.toLocaleString() + " " + t("requests")
+      ].filter(Boolean).join(" · ");
       const hint = t("title") + " · " + label + (status.busy ? " · " + t("syncing") : "") + (status.errors ? " · " + t(status.lastError === "list" ? "listFailed" : "partial") : "") + (data?.total.unpriced ? " · " + data.total.unpriced + t("missing") : "") + (status.warning ? " · " + t("pricingInvalid") : "");
       return h(
         React.Fragment,
@@ -710,24 +1302,29 @@ var prism = (() => {
         style(),
         button(
           [
-            h("span", { key: "i" }, icon()),
-            wide && h("span", { key: "l" }, t("todayUsage")),
-            wide && h("b", { key: "n" }, (status.errors || status.warning ? "! " : status.busy ? "… " : "") + label)
+            h("span", { key: "indicator", className: "spinner-slot" }, busy && spinner()),
+            h("span", { key: "l" }, t(wide ? "todayUsage" : "usageShort")),
+            wide && !loading && h("b", { key: "n" }, (status.errors || status.warning ? "! " : "") + label)
           ],
           open,
-          { className: "usi badge", title: hint, "aria-label": hint }
+          {
+            className: wide ? "usi badge" : "usi badge compact",
+            title: hint,
+            "aria-label": hint,
+            "aria-busy": !!busy
+          }
         )
       );
     }
     function RouteFilters({ pairs, route, change, t }) {
-      function picker(key, all, title) {
-        const options = routeOptions(pairs, key, route);
+      function picker(key3, all, title) {
+        const options = routeOptions(pairs, key3, route);
         return h(
           "select",
           {
             "aria-label": t(title),
-            value: route[key] == null ? "" : "=" + route[key],
-            onChange: (e) => change(selectRoute(pairs, route, key, e.target.value ? e.target.value.slice(1) : null))
+            value: route[key3] == null ? "" : "=" + route[key3],
+            onChange: (e) => change(selectRoute(pairs, route, key3, e.target.value ? e.target.value.slice(1) : null))
           },
           h("option", { value: "" }, t(all)),
           options.map((v) => h("option", { key: v, value: "=" + v }, v || t("missingProvider")))
@@ -745,11 +1342,103 @@ var prism = (() => {
         })
       );
     }
+    function MetricName({ name, t }) {
+      const id2 = React.useId();
+      const [at, place] = useState(null);
+      React.useEffect(() => {
+        if (!at) return;
+        const dismiss = () => place(null);
+        window.addEventListener("scroll", dismiss, true);
+        window.addEventListener("resize", dismiss);
+        return () => {
+          window.removeEventListener("scroll", dismiss, true);
+          window.removeEventListener("resize", dismiss);
+        };
+      }, [at]);
+      if (name !== "hit" && name !== "speed") return t(name);
+      function show(e) {
+        const r = e.currentTarget.getBoundingClientRect();
+        place({
+          left: Math.max(10, Math.min(r.left, window.innerWidth - 278)),
+          ...r.bottom + 92 > window.innerHeight ? { bottom: window.innerHeight - r.top } : { top: r.bottom }
+        });
+      }
+      return h(
+        "span",
+        {
+          onMouseLeave: (e) => {
+            if (!e.currentTarget.contains(document.activeElement)) place(null);
+          }
+        },
+        t(name),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "metric-help",
+            "aria-label": t(name) + " · " + t("metricHelp"),
+            "aria-describedby": at ? id2 : void 0,
+            onFocus: show,
+            onMouseEnter: show,
+            onClick: show,
+            onBlur: () => place(null),
+            onKeyDown: (e) => {
+              if (e.key === "Escape") place(null);
+            }
+          },
+          "?"
+        ),
+        at && h("span", { id: id2, role: "tooltip", className: "metric-tip", style: at }, t(name + "Note"))
+      );
+    }
+    function Preferences({ catalog, t, refresh, displayPrefs }) {
+      const [pending, lock] = useState(false), [error, fail] = useState("");
+      const [saved, save] = useState(null);
+      const rules = saved?.source === catalog.rules ? saved.rules : catalog.rules;
+      async function change(key3, value) {
+        if (!Object.hasOwn(rules, key3)) {
+          display.select(key3, value);
+          return;
+        }
+        if (pending) return;
+        lock(true);
+        fail("");
+        try {
+          const next = await api2("", {
+            action: "saveRules",
+            previous: rules,
+            rules: { ...rules, [key3]: value }
+          });
+          save({ source: catalog.rules, rules: next });
+        } catch (e) {
+          fail(e.message === "pricing-changed" ? "priceConflict" : "saveError");
+        } finally {
+          await refresh();
+          lock(false);
+        }
+      }
+      return h(
+        React.Fragment,
+        null,
+        h("p", { className: "muted" }, t("ruleScope")),
+        h(
+          "div",
+          { "aria-busy": pending, inert: pending || void 0 },
+          h(SettingsView, { t, catalog, prefs: { ...displayPrefs, ...rules }, change })
+        ),
+        pending && notice(t("syncRules")),
+        error && notice(t(error)),
+        displayPrefs.unsaved && notice(t("notStored"))
+      );
+    }
     function Page({ t, close }) {
-      const today = day(Date.now()), year = +today.slice(0, 4);
+      const displayPrefs = display.useDisplay();
+      const zones = useZones();
+      const today = zones.today, year = +today.slice(0, 4);
       const [tab, go] = useState("overview"), [period, setPeriod] = useState("month");
       const [sorts, setSorts] = useState({});
-      const [custom, setCustom] = useState([today, today]), [heatYear, setYear] = useState(year), [filter, setFilter] = useState(null);
+      const [custom, setCustom] = useState([today, today]), [selectedYear, setYear] = useState(null), [filter, setFilter] = useState(null);
+      const heatYear = selectedYear ?? year;
       const [tick, bump] = useState(0), [route, setRoute] = useState({});
       const [chosen, setChosen] = useState(null);
       const [scope, setScope] = useState("all");
@@ -770,12 +1459,23 @@ var prism = (() => {
       const version = tick + ":" + status.revision;
       const refresh = () => {
         bump((v) => v + 1);
-        void poll();
+        return poll();
       };
       const range = periodRange(period, today, custom);
       const { from, to, allTime } = range;
       const valid = allTime || from && to && from <= to && Date.parse(to) - Date.parse(from) <= 3660 * 864e5;
-      const filters = { scope, ...filter?.query, ...route, ...chosen ? { session: chosen.id } : {} };
+      const filters = {
+        ...zones.params,
+        scope,
+        ...filter?.query,
+        ...route,
+        ...chosen ? { session: chosen.id } : {}
+      };
+      const showCatalog = tab === "settings" || tab === "prices";
+      const { data: catalog, error: catalogError } = useReport(
+        showCatalog ? "?action=catalog" : "",
+        version + ":" + status.pricesRevision
+      );
       const showRoutes = tab === "overview" || tab === "habits";
       const request = { ...range, view: tab, filters, hour, routes: showRoutes, profile: tab === "habits" };
       const {
@@ -783,7 +1483,7 @@ var prism = (() => {
         error,
         pending,
         view = request
-      } = useReport(valid ? reportQuery(request) : "", version, { view: request });
+      } = useReport(valid && !showCatalog ? reportQuery(request) : "", version, { view: request });
       const { hour: slot } = view, shownYear = heatYear;
       const calendarQuery = tab === "overview" && valid ? reportQuery({ view: "calendar", year: heatYear, filters, from: today, to: today }) : "";
       const { data: calendar, error: calendarError } = useReport(calendarQuery, version);
@@ -796,6 +1496,7 @@ var prism = (() => {
         days: data?.days,
         from: start,
         to: end,
+        today,
         year: shownYear,
         zh: t("language") === "zh",
         onDay
@@ -819,9 +1520,9 @@ var prism = (() => {
         t,
         sort: sorts[name] ?? defaultSort,
         onSort: (next2) => setSorts((prev) => ({ ...prev, [name]: next2 })),
-        onPick: drill[name] ? (key, label) => {
-          if (name === "workspaces") setFilter({ label, query: { workspace: key } });
-          else setRoute({ ...route, [drill[name]]: key });
+        onPick: drill[name] ? (key3, label) => {
+          if (name === "workspaces") setFilter({ label, query: { workspace: key3 } });
+          else setRoute({ ...route, [drill[name]]: key3 });
           go("sessions");
         } : null
       });
@@ -842,14 +1543,24 @@ var prism = (() => {
           h(
             "header",
             null,
-            line(icon(), h("h1", null, t("title")), h("small", null, t("tz"))),
+            h("h1", null, t("title")),
             line(button(t("retry"), refresh), button("← " + t("close"), close, { className: "border" }))
           ),
           h(
             "nav",
             null,
             seg(
-              ["overview", "models", "providers", "workspaces", "sessions", "habits", "overhead", "prices"],
+              [
+                "overview",
+                "models",
+                "providers",
+                "workspaces",
+                "sessions",
+                "habits",
+                "overhead",
+                "prices",
+                "settings"
+              ],
               tab,
               go
             )
@@ -858,8 +1569,15 @@ var prism = (() => {
           status.offline && notice(t("failed")),
           status.telemetryErrors > 0 && notice(t("recordFailed") + " · " + status.telemetryErrors),
           status.errors > 0 && notice((status.lastError === "list" ? t("listFailed") : t("partial")) + " · " + status.errors),
-          tab === "prices" && error && notice(line(t("failed"), button(t("retry"), refresh, { className: "border" }))),
-          tab === "prices" ? h(Prices, { t, tick: tick + ":" + status.pricesRevision, missing: data?.missing || [], changed: refresh }) : h(
+          showCatalog && catalogError && notice(line(t("failed"), button(t("retry"), refresh, { className: "border" }))),
+          showCatalog && catalog?.partial && notice(t("partialCatalog")),
+          tab === "settings" ? h(
+            React.Fragment,
+            null,
+            catalog ? h(Preferences, { t, refresh, catalog, displayPrefs }) : !catalogError && notice(t("loading")),
+            h(ZoneControl, { zones, t }),
+            h(CommunitySettings, { t, info: status.community, changed: refresh })
+          ) : tab === "prices" ? catalog ? h(Prices, { t, missing: catalog.missing, rates: catalog.rates, changed: refresh }) : !catalogError && notice(t("loading")) : h(
             React.Fragment,
             null,
             h(
@@ -904,10 +1622,10 @@ var prism = (() => {
               ),
               button(t("reset"), () => selectPeriod("month"))
             ),
-            !showRoutes && Object.keys(route).map((key) => {
-              const label = t(key === "model" ? "models" : "providers") + " · " + (route[key] || t("missingProvider"));
-              return button("× " + label, () => setRoute(selectRoute([], route, key, null)), {
-                key,
+            !showRoutes && Object.keys(route).map((key3) => {
+              const label = t(key3 === "model" ? "models" : "providers") + " · " + (route[key3] || t("missingProvider"));
+              return button("× " + label, () => setRoute(selectRoute([], route, key3, null)), {
+                key: key3,
                 "aria-label": t("back") + " · " + label,
                 className: "cut border"
               });
@@ -938,14 +1656,14 @@ var prism = (() => {
                   "div",
                   { className: "strip" },
                   metrics.map(
-                    ([key, value]) => h(
+                    ([key3, value]) => h(
                       "div",
                       {
-                        key,
+                        key: key3,
                         className: "metric",
-                        title: key === "tokens" ? short(summary.tokens) : t("detail")
+                        title: key3 === "tokens" ? summary.tokens.toLocaleString() : void 0
                       },
-                      h("small", null, t(key)),
+                      h("small", null, h(MetricName, { name: key3, t })),
                       h("b", null, value)
                     )
                   )
@@ -987,7 +1705,10 @@ var prism = (() => {
                       seg(["tokens", "cost", "requests"], heatMetric, setHeatMetric)
                     ),
                     calendarError ? notice(
-                      line(t("failed"), button(t("retry"), refresh, { className: "border" }))
+                      line(
+                        t("failed"),
+                        button(t("retry"), refresh, { className: "border" })
+                      )
                     ) : calendar && !pending ? h(Heatmap, { ...charts, days: calendar.days, metric: heatMetric }) : notice(t("loading"))
                   )
                 ) : tab === "habits" ? h(
@@ -1002,13 +1723,13 @@ var prism = (() => {
                     open: openRecord
                   })
                 ) : tab === "overhead" ? h(React.Fragment, null, h(Overhead, { data, t }), detail("kinds")) : detail(tab),
-                h("p", { className: "muted" }, t("detail")),
                 h(
                   "div",
                   { className: "sync-status" },
                   status.busy && line(
+                    spinner(),
                     t("syncing"),
-                    status.total ? `${status.done} / ${status.total}` : "…",
+                    status.total ? `${status.done} / ${status.total}` : null,
                     h("progress", {
                       max: status.total || 1,
                       value: status.total ? status.done : void 0
@@ -1077,9 +1798,9 @@ var prism = (() => {
     return values.map((v) => levels.get(v) ?? 0);
   }
   function activityGrid(year) {
-    const start = new Date(year, 0, 1);
-    const yearDay = (start.getDay() + 6) % 7;
-    const totalDays = Math.round((new Date(year + 1, 0, 1) - start) / 864e5);
+    const start = new Date(Date.UTC(year, 0, 1));
+    const yearDay = (start.getUTCDay() + 6) % 7;
+    const totalDays = Math.round((new Date(Date.UTC(year + 1, 0, 1)) - start) / 864e5);
     const weeks = Math.ceil((yearDay + totalDays) / 7);
     const CELL = 12, GAP = 3, STEP = CELL + GAP, LEFT = 28, TOP = 20;
     const gridH = 7 * STEP - GAP;
@@ -1087,7 +1808,7 @@ var prism = (() => {
     const svg = { viewBox: "0 0 " + W + " " + H, style: { display: "block", width: "100%", minWidth: W, height: "auto" } };
     return { start, yearDay, totalDays, weeks, CELL, STEP, LEFT, TOP, gridH, W, svg };
   }
-  function makeCharts(React) {
+  function makeCharts(React, displayCost, displayTokens = formatTokens) {
     var h = React.createElement;
     var FONT = "inherit";
     var WEEKDAYS_ZH = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
@@ -1098,7 +1819,7 @@ var prism = (() => {
       return n < 10 ? "0" + n : "" + n;
     }
     function fmtDay(d) {
-      return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+      return d.getUTCFullYear() + "-" + pad2(d.getUTCMonth() + 1) + "-" + pad2(d.getUTCDate());
     }
     function parseDay(s) {
       if (typeof s !== "string") return null;
@@ -1106,8 +1827,8 @@ var prism = (() => {
       if (!m) return null;
       var y = +m[1], mo = +m[2], da = +m[3];
       if (mo < 1 || mo > 12 || da < 1 || da > 31) return null;
-      var d = new Date(y, mo - 1, da);
-      if (d.getFullYear() !== y || d.getMonth() !== mo - 1 || d.getDate() !== da) return null;
+      var d = new Date(Date.UTC(y, mo - 1, da));
+      if (d.getUTCFullYear() !== y || d.getUTCMonth() !== mo - 1 || d.getUTCDate() !== da) return null;
       return d;
     }
     function normDays(days, metric) {
@@ -1145,6 +1866,7 @@ var prism = (() => {
     function fmtValue(v, metric, zh, compact) {
       if (!isFinite(v) || v < 0) v = 0;
       if (metric === "cost") {
+        if (displayCost) return displayCost(v, compact);
         if (compact) {
           if (v >= 1e4) return "¥" + (v / 1e4).toFixed(v >= 1e5 ? 0 : 1) + (zh ? "万" : "w");
           if (v >= 100) return "¥" + Math.round(v);
@@ -1154,7 +1876,7 @@ var prism = (() => {
         }
         return "¥" + v.toFixed(2);
       }
-      return metric === "requests" ? fmtInt(v) : formatTokens(v);
+      return metric === "requests" ? fmtInt(v) : displayTokens(v);
     }
     function metricLabel(metric, zh) {
       if (metric === "requests") return zh ? "请求数" : "Requests";
@@ -1165,7 +1887,7 @@ var prism = (() => {
       props = props || {};
       var days = props.days;
       var metric = ["cost", "requests"].includes(props.metric) ? props.metric : "tokens";
-      var year = Number(props.year) || (/* @__PURE__ */ new Date()).getFullYear();
+      var year = Number(props.year) || (/* @__PURE__ */ new Date()).getUTCFullYear();
       var zh = !!props.zh;
       var label = metricLabel(metric, zh);
       function describe(info2) {
@@ -1173,16 +1895,16 @@ var prism = (() => {
       }
       var onDay = typeof props.onDay === "function" ? props.onDay : null;
       var daysMap = normDays(days, metric);
-      var today = new Date(Date.now() + 288e5).toISOString().slice(0, 10);
+      var today = props.today || fmtDay(/* @__PURE__ */ new Date());
       var { start, yearDay, totalDays, weeks, CELL, STEP, LEFT, TOP, gridH, W, svg } = activityGrid(year);
       var vals = [];
       var totalVal = 0;
       for (var di = 0; di < totalDays; di++) {
-        var dd = new Date(year, 0, 1 + di);
-        var key = fmtDay(dd);
-        var rec = daysMap[key];
+        var dd = new Date(Date.UTC(year, 0, 1 + di));
+        var key3 = fmtDay(dd);
+        var rec = daysMap[key3];
         var v = rec ? rec.v : 0;
-        vals.push({ date: key, v, has: !!rec });
+        vals.push({ date: key3, v, has: !!rec });
         totalVal += v;
       }
       var levels = activityLevels(vals.map((info2) => info2.v));
@@ -1196,7 +1918,7 @@ var prism = (() => {
       var monthLabels = [];
       var lastCol = -10;
       for (var mi = 0; mi < 12; mi++) {
-        var first = new Date(year, mi, 1);
+        var first = new Date(Date.UTC(year, mi, 1));
         var off = Math.round((first - start) / 864e5);
         var col = Math.floor((yearDay + off) / 7);
         if (col - lastCol < 2) continue;
@@ -1208,8 +1930,8 @@ var prism = (() => {
       for (var wi = 0; wi < weeks; wi += stepW) {
         var wx = LEFT + wi * STEP;
         if (wx + 24 > W) break;
-        var wdate = new Date(year, 0, 1 + wi * 7 - yearDay);
-        weekLabels.push({ col: wi, x: wx, text: wdate.getMonth() + 1 + "/" + wdate.getDate() });
+        var wdate = new Date(Date.UTC(year, 0, 1 + wi * 7 - yearDay));
+        weekLabels.push({ col: wi, x: wx, text: wdate.getUTCMonth() + 1 + "/" + wdate.getUTCDate() });
       }
       var [cursor, point2] = React.useState(null);
       var dayFocus = vals[cursor];
@@ -1358,14 +2080,14 @@ var prism = (() => {
     });
     return { labels, bands };
   }
-  function createHabitView(React, short, levels) {
+  function createHabitView(React, short, levels, displayCost) {
     const { createElement: h, useState } = React;
     const n = (value2) => value2 == null ? "—" : value2.toLocaleString(void 0, { maximumFractionDigits: 1 });
     const pc = (part, total) => total ? (100 * part / total).toFixed(1) + "%" : "—";
     const pad = (x) => String(x).padStart(2, "0");
     const time = (hour, minute = 0) => pad(hour) + ":" + pad(minute);
     const color = (i) => "var(--plot-" + ["cacheRead", "output", "input", "line", "cacheWrite"][i] + ")";
-    const value = (k, v) => v == null ? "—" : k === "cost" ? v > 0 && v < 0.01 ? "<¥0.01" : "¥" + v.toFixed(2) : k === "requests" ? v > 0 && v < 0.1 ? "<0.1" : n(v) : short(v);
+    const value = (k, v) => v == null ? "—" : k === "cost" ? displayCost ? displayCost(v) : "¥" + v.toFixed(2) : k === "requests" ? v > 0 && v < 0.1 ? "<0.1" : n(v) : short(v);
     const picker = (t, metric, set) => h("div", { className: "row habit-pick" }, ["requests", "tokens", "cost"].map((k) => h("button", { type: "button", key: k, "aria-pressed": metric === k, onClick: () => set(k) }, t(k))));
     function Weekly({ p, t }) {
       const [metric, set] = useState("requests"), [focus, point2] = useState(null);
@@ -1507,16 +2229,16 @@ var prism = (() => {
     }
     function Records({ p, t, sessions, open }) {
       const cards = [];
-      for (const [key, r] of Object.entries(p.records)) {
+      for (const [key3, r] of Object.entries(p.records)) {
         if (!r) continue;
         const session = r.session && sessions.find((s) => s.key === r.session);
         const stamp = r.day + (r.end ? " – " + r.end : r.hour != null ? " " + time(r.hour, r.minute) : "");
         const label = session?.label || r.session || stamp;
-        const amount = r.days ? n(r.days) + " " + t("days") : r.count ? n(r.count) + " " + t("sessions") : key === "tokenSession" ? short(r.tokens) + " Token" : key.startsWith("cost") ? value("cost", r.cost) + (r.unpriced ? " *" : "") : n(r.requests) + " " + t("requests");
+        const amount = r.days ? n(r.days) + " " + t("days") : r.count ? n(r.count) + " " + t("sessions") : key3 === "tokenSession" ? short(r.tokens) + " Token" : key3.startsWith("cost") ? value("cost", r.cost) + (r.unpriced ? " *" : "") : n(r.requests) + " " + t("requests");
         cards.push(h(
           "button",
-          { type: "button", className: "border", key, title: label, onClick: () => open(r, label) },
-          h("small", null, t(key) + " ↗"),
+          { type: "button", className: "border", key: key3, title: label, onClick: () => open(r, label) },
+          h("small", null, t(key3) + " ↗"),
           h("b", null, amount),
           h("span", null, label)
         ));
@@ -1545,7 +2267,7 @@ var prism = (() => {
   var grains = ["auto", "hour", "day", "week", "month"];
   var preferenceKey = "dsh-usage-prism:trend:v1";
   var iso = (ms) => new Date(ms).toISOString().slice(0, 10);
-  var clock = (n) => String(n).padStart(2, "0") + ":00";
+  var clock2 = (n) => String(n).padStart(2, "0") + ":00";
   var FIELDS = ["requests", "tokens", "cost", "ms", "generated", "unpriced", ...parts];
   var SPARSE_HOURS = 2160;
   function trendSettings(raw) {
@@ -1568,10 +2290,10 @@ var prism = (() => {
       return trendSettings();
     }
   }
-  function updateTrend(current, key, value) {
-    const next = { ...current, [key]: value };
+  function updateTrend(current, key3, value) {
+    const next = { ...current, [key3]: value };
     if (next.line === next.bars) {
-      if (key === "bars") next.line = current.bars;
+      if (key3 === "bars") next.line = current.bars;
       else next.bars = barOptions.includes(current.line) ? current.line : value === "off" ? "tokens" : "off";
     }
     return trendSettings(next);
@@ -1588,11 +2310,11 @@ var prism = (() => {
     const hidden = available.filter((k) => selected.includes(k));
     return { available, hidden: hidden.length === available.length ? [] : hidden };
   }
-  function legendHidden(hidden, key, solo, available = parts) {
+  function legendHidden(hidden, key3, solo, available = parts) {
     if (solo)
-      return hidden.length === available.length - 1 && !hidden.includes(key) ? [] : available.filter((k) => k !== key);
-    if (hidden.includes(key)) return hidden.filter((k) => k !== key);
-    return hidden.length === available.length - 1 ? [] : [...hidden, key];
+      return hidden.length === available.length - 1 && !hidden.includes(key3) ? [] : available.filter((k) => k !== key3);
+    if (hidden.includes(key3)) return hidden.filter((k) => k !== key3);
+    return hidden.length === available.length - 1 ? [] : [...hidden, key3];
   }
   function resolveGrain(from, to, choice) {
     if (choice !== "auto") return choice;
@@ -1611,10 +2333,10 @@ var prism = (() => {
     for (const k of parts) b.costs[k] += r.costs?.[k] ?? 0;
   }
   function titleOf(b) {
-    return b.from + " · " + clock(b.hour) + "–" + clock(b.hour + 1);
+    return b.from + " · " + clock2(b.hour) + "–" + clock2(b.hour + 1);
   }
   function labelOf(b, grain) {
-    return grain === "hour" ? clock(b.hour) : grain === "month" ? b.from.slice(0, 7) : b.from.slice(5).replace("-", "/");
+    return grain === "hour" ? clock2(b.hour) : grain === "month" ? b.from.slice(0, 7) : b.from.slice(5).replace("-", "/");
   }
   function settle(b, hourly, grain) {
     const input = b.input + b.cacheRead + b.cacheWrite;
@@ -1624,13 +2346,13 @@ var prism = (() => {
     b.label = labelOf(b, hourly ? "hour" : grain);
     return b;
   }
-  function lazy(key, compute) {
+  function lazy(key3, compute) {
     return {
       enumerable: true,
       configurable: true,
       get() {
         const value = compute(this);
-        Object.defineProperty(this, key, { value, enumerable: true, writable: true, configurable: true });
+        Object.defineProperty(this, key3, { value, enumerable: true, writable: true, configurable: true });
         return value;
       }
     };
@@ -1747,14 +2469,19 @@ var prism = (() => {
       return { bars: "off", line: line === "off" ? bars : line, dense };
     return { bars, line, dense };
   }
-  function scale(key, max) {
-    if (key === "hit") return 100;
-    if (!max) return key === "cost" ? 1 : 4;
+  function scale(key3, max) {
+    if (key3 === "hit") return 100;
+    if (!max) return key3 === "cost" ? 1 : 4;
     const raw = max / 4, base = 10 ** Math.floor(Math.log10(raw));
     const step = base * ([1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((n) => n * base >= raw) ?? 10);
-    return 4 * (key === "requests" ? Math.ceil(step) : step);
+    return 4 * (key3 === "requests" ? Math.ceil(step) : step);
   }
-  function point(b, keys, { bars, line, cumulative }, state) {
+  function stackOrder(bucket, bars, hidden = []) {
+    const values = bars === "cost" ? bucket.costs : bucket;
+    const visible = bars === "requests" ? ["requests"] : parts.filter((k) => !hidden.includes(k));
+    return visible.map((k, i) => ({ k, i, v: Number(values?.[k]) || 0 })).sort((a, b) => b.v - a.v || a.i - b.i).map(({ k }) => k);
+  }
+  function point(b, keys, { bars, line, cumulative, hidden }, state) {
     const values = bars === "cost" ? b.costs : b;
     const stack = keys.map((k) => values[k]);
     let dot = line === "off" ? null : b[line];
@@ -1778,14 +2505,16 @@ var prism = (() => {
     }
     let height = 0;
     for (const n of stack) height += n;
-    return { stack, height, dot, ...state.unpriced ? { partial: true } : {} };
+    const point2 = { stack, height, dot, ...state.unpriced ? { partial: true } : {} };
+    if (keys.length > 1 && height > 0) point2.order = stackOrder(b, bars, hidden);
+    return point2;
   }
-  function sparseSeries(window, config) {
+  function sparseSeries(window2, config) {
     const { bars, line, cumulative, hidden } = config;
     const keys = bars === "off" ? [] : bars === "requests" ? ["requests"] : parts.filter((k) => !hidden.includes(k));
     const state = { sum: 0, base: 0, requests: 0, unpriced: 0 };
-    const stored = window.stored(), slots = window.slots;
-    const points = new Array(window.count);
+    const stored = window2.stored(), slots = window2.slots;
+    const points = new Array(window2.count);
     let maxHeight = 0, maxDot = 0;
     let prev = 0;
     for (let k = 0; k < slots.length; k++) {
@@ -1797,7 +2526,7 @@ var prism = (() => {
       points[slot] = p;
       prev = slot + 1;
     }
-    if (prev < window.count) fillGap(points, prev, window.count, state, keys, line, cumulative);
+    if (prev < window2.count) fillGap(points, prev, window2.count, state, keys, line, cumulative);
     return { keys, points, left: scale(bars, maxHeight), right: scale(line, maxDot), sparse: true };
   }
   function fillGap(points, from, to, state, keys, line, cumulative) {
@@ -1880,14 +2609,15 @@ var prism = (() => {
   }
 
   // trend.js
-  function createTrend(React, short, useHours) {
+  function createTrend(React, short, useHours, formatCost) {
     const { createElement: h, useState, useEffect, useRef, useMemo } = React;
     const color = (k) => "var(--plot-" + k + ")";
     const num = (n) => n.toLocaleString("en-US");
+    const defaultCost = (v, axis = false) => "¥" + (axis && v >= 1e3 ? short(v) : v > 0 && v < 0.01 ? Number(v.toPrecision(2)) : v.toFixed(2));
+    const cost = (v, axis = false) => (typeof formatCost === "function" ? formatCost : defaultCost)(v, axis);
     const value = (k, v, axis = false) => {
       if (v == null) return "—";
-      if (k === "cost")
-        return "¥" + (axis && v >= 1e3 ? short(v) : v > 0 && v < 0.01 ? Number(v.toPrecision(2)) : v.toFixed(2));
+      if (k === "cost") return cost(v, axis);
       if (k === "speed") return (axis ? Number(v.toFixed(2)) : v.toFixed(1)) + " t/s";
       if (k === "hit") return (axis ? v : v.toFixed(1)) + "%";
       return k === "requests" ? axis && v >= 1e4 ? short(v) : num(v) : short(v);
@@ -1973,14 +2703,14 @@ var prism = (() => {
         observer.observe(el);
         return () => observer.disconnect();
       }, []);
-      const change = (key, v) => {
-        if (key === "grain") dismiss();
-        const next = updateTrend(settings, key, v);
+      const change = (key3, v) => {
+        if (key3 === "grain") dismiss();
+        const next = updateTrend(settings, key3, v);
         try {
           localStorage.setItem(preferenceKey, JSON.stringify(next));
         } catch {
         }
-        setSettings(next, key);
+        setSettings(next, key3);
       };
       const hourly = grain === "hour";
       const range = hourly && !included ? { from, to, allTime } : null;
@@ -2014,13 +2744,13 @@ var prism = (() => {
       } : null;
       const modeNote = settings.line === "off" && hasLine ? t("barAsLine") : dense ? t("dense") : "";
       const choose = (b) => onDay(b.from, b.to, b.hour);
-      const dropdown = (key, options, selected) => h(
+      const dropdown = (key3, options, selected) => h(
         "label",
         null,
-        t(key),
+        t(key3),
         h(
           "select",
-          { value: selected, onChange: (e) => change(key, e.target.value) },
+          { value: selected, onChange: (e) => change(key3, e.target.value) },
           options.map((k) => h("option", { key: k, value: k }, label(k)))
         )
       );
@@ -2051,7 +2781,7 @@ var prism = (() => {
       const center = (i) => x0 + step * (i + 0.5), barWidth = Math.max(1, Math.min(52, step * 0.7));
       const y = (v, max) => bottom - (bottom - top) * v / max;
       const svg = [], grid = "var(--ui-border)", ink = "var(--ui-muted)", stroke = color("line");
-      const text = (key, x, y2, anchor, s, fill = ink) => h("text", { key, x, y: y2, fill, textAnchor: anchor, fontSize: narrow ? 10 : 11 }, s);
+      const text = (key3, x, y2, anchor, s, fill = ink) => h("text", { key: key3, x, y: y2, fill, textAnchor: anchor, fontSize: narrow ? 10 : 11 }, s);
       for (let i = 0; i <= 4; i++) {
         const pos = y(i, 4);
         svg.push(
@@ -2105,21 +2835,23 @@ var prism = (() => {
           );
       }
       if (hasBars)
-        points.forEach(({ stack }, i) => {
+        points.forEach(({ stack, order }, i) => {
           const x = center(i), focus = i === focusIndex;
+          const visible = order ?? keys;
           let v = 0;
-          stack.forEach((n, j) => {
+          visible.forEach((k) => {
+            const j = keys.indexOf(k), n = stack[j];
             if (!n) return;
             const height = y(v, left) - y(v + n, left);
             v += n;
             svg.push(
               h("rect", {
-                key: i + "-" + j,
+                key: i + "-" + k,
                 x: x - barWidth / 2,
                 y: y(v, left),
                 width: barWidth,
                 height,
-                fill: color(keys[j]),
+                fill: color(k),
                 opacity: focus ? 1 : 0.96
               })
             );
@@ -2294,7 +3026,7 @@ var prism = (() => {
           !waiting && active && h(Tooltip, {
             b: active,
             t,
-            available,
+            available: stacked ? stackOrder(active, bars).filter((k) => available.includes(k)) : available,
             running,
             position: trendTipPosition(center(cursor), width),
             onClose: pinned ? dismiss : null,
@@ -2346,6 +3078,7 @@ var prism = (() => {
       aux: "其他辅助",
       unpriced: "以下模型未定价，未计入费用：",
       todayUsage: "今日用量",
+      usageShort: "用量",
       syncing: "正在同步",
       more: "加载更多",
       failed: "无法读取用量，请重试",
@@ -2356,10 +3089,10 @@ var prism = (() => {
       missing: "条请求未计价",
       partial: "部分会话同步失败",
       listFailed: "无法读取会话列表，已保留上次结果，将自动重试",
-      pricingInvalid: "本地定价文件异常，暂用内置价格。保存新价格时会先备份原文件。",
+      pricingInvalid: "手动定价文件异常，仅使用可用的社区价格。保存新价格时会先备份原文件。",
       priceConflict: "本地定价文件已变更或不可写，请检查文件并重新加载插件后再保存。",
       loading: "正在读取…",
-      rule: "单价为人民币 / 百万 Token。点击数字编辑，按行保存后重算历史费用。高峰倍率仅用于北京时间周一至周五 9–12、14–18 点，排除内置的 2026–2027 节假日；填 1 即关闭。",
+      rule: "单价为人民币 / 百万 Token。社区行展示基础价，实际费用按历史、上下文阶梯和峰谷规则计算。按行保存会改用手动价并重算历史。手动高峰倍率仅用于计费时区的周一至周五 9–12、14–18 点，排除内置的 2026–2027 节假日；填 1 即关闭。",
       save: "保存",
       saving: "保存中…",
       actions: "操作",
@@ -2375,10 +3108,16 @@ var prism = (() => {
       allModels: "全部模型",
       clearRoute: "清除模型和供应商筛选",
       invalid: "日期范围无效",
-      tz: "北京时间 · API 估价",
+      settings: "设置",
+      zones: "时区设置",
+      beijing: "北京时间",
+      statZone: "统计时区",
+      billZone: "计费时区",
+      followSystem: "跟随系统",
+      zoneNote: "统计时区决定日期和小时归属；计费时区决定高峰时段和节假日。更改立即生效，仅保存在当前浏览器。",
+      notStored: "无法保存时区，本次选择仅在当前页面有效。",
       child: "子会话",
       autoTitle: "自动标题",
-      detail: "命中率按读取量占全部输入计算；生成速度仅统计有首个 Token 和完成时间的请求。",
       start: "开始同步",
       back: "清除筛选",
       language: "zh",
@@ -2386,6 +3125,17 @@ var prism = (() => {
       reset: "重置日期",
       badgeHint: "点击打开用量棱镜",
       emptyPrice: "模型未定价",
+      communityTitle: "社区价格表",
+      communityHelp: "首次启用自动同步一次，以后只在此手动更新。手动定价始终优先；未匹配的模型只统计用量。",
+      syncPrices: "更新价格表",
+      lastSync: "上次同步",
+      noCommunity: "暂无社区价格表。可手动更新或在「定价」中设置单价。",
+      syncPriceFailed: "同步失败，已保留现有价格。请检查网络或稍后重试。",
+      manualRate: "手动",
+      variableRate: "社区 · 分段计价",
+      communityRate: "社区",
+      resetPrice: "移除手动价",
+      resetPriceConfirm: "移除手动价并重算历史费用？无匹配社区价时将标为未定价。",
       all: "全部会话",
       root: "主会话",
       children: "子会话",
@@ -2405,7 +3155,7 @@ var prism = (() => {
       hourly: "24 小时请求分布",
       peakUsage: "峰时请求 / 有峰谷价的请求",
       offPeak: "错峰占比",
-      habitNote: "按北京时间统计已完成的对话和压缩请求，排除中断、失败重试及辅助调用。连续活跃按全局计算，今天尚未使用时从昨天往前数；其余指标随筛选变化。",
+      habitNote: "按统计时区汇总已完成的对话和压缩请求，排除中断、失败重试及辅助调用。连续活跃按全局计算，今天尚未使用时从昨天往前数；其余指标随筛选变化。",
       weeklyMap: "每周作息",
       weeklyNote: "同一星期几按日均用量着色，包含零用量日。虚线表示无数据。悬停、轻触或用方向键查看。",
       weekdayNames: "周一|周二|周三|周四|周五|周六|周日",
@@ -2470,7 +3220,17 @@ var prism = (() => {
       webDaily: "联网工具次数仅在全天及以上范围可用。",
       incompleteCost: "* 仅含已定价请求",
       closeTip: "关闭明细",
-      touchHelp: "轻触查看明细，再次轻触下钻。"
+      touchHelp: "轻触查看明细，再次轻触下钻。",
+      hitNote: "缓存读取量占全部输入 Token 的比例。",
+      speedNote: "仅统计有首个 Token 和完成时间的请求。",
+      metricHelp: "计算说明",
+      sourceLink: "查看",
+      mappedPrice: "匹配至",
+      partialCatalog: "部分供应商目录暂时不可用，仍展示历史调用模型。",
+      ruleScope: "费用和匹配规则适用于本机所有报表，其他偏好仅保存在当前浏览器。",
+      peakNow: "峰时",
+      offPeakNow: "谷时",
+      syncRules: "正在保存规则…"
     },
     en: {
       title: "Usage Prism",
@@ -2506,6 +3266,7 @@ var prism = (() => {
       aux: "Other auxiliary",
       unpriced: "Unpriced; excluded from estimates: ",
       todayUsage: "Today",
+      usageShort: "Use",
       syncing: "Syncing",
       more: "Show more",
       failed: "Could not load usage. Please retry.",
@@ -2516,10 +3277,10 @@ var prism = (() => {
       missing: " unpriced requests",
       partial: "Some sessions could not be synced",
       listFailed: "Cannot list sessions. Using the previous results and retrying automatically",
-      pricingInvalid: "Invalid local pricing. Using bundled rates. Saving will back up the original file first.",
+      pricingInvalid: "Invalid manual pricing. Only available community rates will be used. Saving will back up the original file first.",
       priceConflict: "The local price file changed or is unavailable. Reload the plugin before saving.",
       loading: "Loading…",
-      rule: "CNY per million tokens. Edit values directly and save each row to reprice history. Peak: weekdays 09–12 and 14–18 Beijing time, excluding bundled 2026–27 holidays. Use 1 to disable.",
+      rule: "CNY per million tokens. Community rows show base rates. History, tiers and time slots apply to estimates. Saving a row overrides these rules for all dates. Manual peak: weekdays 09–12 and 14–18 in the billing time zone, excluding bundled 2026–27 holidays. Use 1 to disable.",
       save: "Save",
       saving: "Saving…",
       actions: "Actions",
@@ -2535,10 +3296,16 @@ var prism = (() => {
       allModels: "All models",
       clearRoute: "Clear model and provider filters",
       invalid: "Invalid date range",
-      tz: "Beijing time · API estimates",
+      settings: "Settings",
+      zones: "Time zones",
+      beijing: "Beijing time",
+      statZone: "Reporting",
+      billZone: "Billing",
+      followSystem: "System time",
+      zoneNote: "Reporting sets day and hour boundaries. Billing controls peak hours and holidays. Changes apply immediately and are saved in this browser only.",
+      notStored: "Cannot save time zones. Changes apply to this page only.",
       child: "Child session",
       autoTitle: "Auto title",
-      detail: "Hit rate is cache reads divided by total input. Speed uses only timed requests.",
       start: "Scan started",
       back: "Clear filter",
       language: "en",
@@ -2546,6 +3313,17 @@ var prism = (() => {
       reset: "Reset dates",
       badgeHint: "Open Usage Prism",
       emptyPrice: "Unpriced",
+      communityTitle: "Community pricing",
+      communityHelp: "Syncs once on first use, then only on request. Manual prices take precedence. Unmatched models count usage only.",
+      syncPrices: "Update prices",
+      lastSync: "Last sync",
+      noCommunity: "No community prices yet. Update now or set prices manually in Prices.",
+      syncPriceFailed: "Sync failed. Existing prices are unchanged. Check your connection or retry later.",
+      manualRate: "Manual",
+      variableRate: "Community · Variable",
+      communityRate: "Community",
+      resetPrice: "Remove override",
+      resetPriceConfirm: "Remove this manual price and recalculate history? Models without a matching community rate become unpriced.",
       all: "All sessions",
       root: "Main sessions",
       children: "Child sessions",
@@ -2565,7 +3343,7 @@ var prism = (() => {
       hourly: "Requests by hour",
       peakUsage: "Peak / time-priced requests",
       offPeak: "Off-peak share",
-      habitNote: "Completed chat and compaction requests only, excluding interruptions, retries and auxiliary calls (Beijing time). The global streak ends today or yesterday. Other metrics follow the filters.",
+      habitNote: "Completed chat and compaction requests only, excluding interruptions, retries and auxiliary calls (reporting time zone). The global streak ends today or yesterday. Other metrics follow the filters.",
       weeklyMap: "Weekly activity",
       weeklyNote: "Average per weekday, including days with no usage. Dashed cells have no data. Hover, tap or use arrow keys.",
       weekdayNames: "Mon|Tue|Wed|Thu|Fri|Sat|Sun",
@@ -2630,13 +3408,107 @@ var prism = (() => {
       webDaily: "Web tools are counted for whole days only.",
       incompleteCost: "* Priced requests only",
       closeTip: "Close details",
-      touchHelp: "Tap for details, then tap again to drill down."
+      touchHelp: "Tap for details, then tap again to drill down.",
+      hitNote: "Cache reads divided by total input tokens.",
+      speedNote: "Only requests with both first-token and completion times are included.",
+      metricHelp: "How this is calculated",
+      sourceLink: "View",
+      mappedPrice: "Matched to",
+      partialCatalog: "Some providers are unavailable. Historical models are still shown.",
+      ruleScope: "Billing and matching rules apply to all local reports. Other preferences apply to this browser.",
+      peakNow: "Peak",
+      offPeakNow: "Off-peak",
+      syncRules: "Saving rules…"
+    }
+  };
+
+  // settings-strings.json
+  var settings_strings_default = {
+    zh: {
+      prefDisplayTitle: "显示偏好",
+      prefCurrency: "费用货币",
+      prefCurrency_CNY: "人民币 (¥)",
+      prefCurrency_USD: "美元 ($)",
+      prefDigits: "小数位数",
+      prefDigits_2: "2 位",
+      prefDigits_3: "3 位",
+      prefDigits_4: "4 位",
+      prefCompact: "缩写 Token",
+      prefCompactHint: "大数 Token 显示为 120 万 / 1.2M 等缩写",
+      prefPriceNote: "单价按人民币保存，美元仅用于显示。固定汇率：",
+      prefSidebarTitle: "侧栏显示",
+      prefShowTokens: "显示 Token",
+      prefShowCost: "显示费用",
+      prefShowNeedOne: "至少保留一项",
+      prefSidebarNote: "至少保留一项，侧栏空间有限时建议选择一至两项。",
+      prefExcludedTitle: "费用统计",
+      prefExcludedNote: "勾选不计费的供应商。其用量仍计入统计，但不计费用。",
+      prefExcludedEmpty: "暂无供应商。已保存的排除项会显示在这里。",
+      prefExcludedHistoryTag: "已保存",
+      prefExcludedHistoryHint: "该供应商不在当前列表中，但仍保存为排除。取消勾选即可移除。",
+      prefMatchTitle: "模型匹配",
+      prefCommunityAliases: "自动识别社区价格表中的模型别名",
+      prefCommunityAliasesHint: "匹配社区价格表中的模型别名",
+      prefStripPrefix: "找不到价格时，忽略供应商前缀再试",
+      prefStripPrefixHint: "例如，开启后，openrouter/模型A 找不到价格时，会按「模型A」查价。",
+      prefAliasSource: "实际调用的模型",
+      prefAliasTarget: "按哪个模型的价格计算",
+      prefAliasesTitle: "模型别名",
+      prefAliasAdd: "指定价格",
+      prefAliasExists: "已指定",
+      prefAliasNoModels: "暂无可用模型",
+      prefAliasRemove: "移除",
+      prefAliasNote: "仍未匹配时，可手动指定参考模型。只影响费用估算，不会切换模型；手动填写的单价优先。",
+      prefShowRequests: "显示请求数",
+      prefMatchIntro: "模型名称和价格表里的名称不一致时，用这里的规则查价。费用显示正常就不用改。",
+      prefAliasPick: "请选择模型"
+    },
+    en: {
+      prefDisplayTitle: "Display",
+      prefCurrency: "Cost currency",
+      prefCurrency_CNY: "CNY (¥)",
+      prefCurrency_USD: "USD ($)",
+      prefDigits: "Decimal places",
+      prefDigits_2: "2 digits",
+      prefDigits_3: "3 digits",
+      prefDigits_4: "4 digits",
+      prefCompact: "Abbreviate tokens",
+      prefCompactHint: "Show large token counts in short form such as 1.2M",
+      prefPriceNote: "Prices are saved in CNY. USD is for display only. Fixed rate: ",
+      prefSidebarTitle: "Sidebar display",
+      prefShowTokens: "Show tokens",
+      prefShowCost: "Show cost",
+      prefShowNeedOne: "Keep at least one item visible",
+      prefSidebarNote: "Keep one or more items. One or two work best in a narrow sidebar.",
+      prefExcludedTitle: "Cost tracking",
+      prefExcludedNote: "Tick providers that should not be billed. Excluded usage is still counted but contributes no cost.",
+      prefExcludedEmpty: "No providers available yet. Saved exclusions will appear here.",
+      prefExcludedHistoryTag: "saved",
+      prefExcludedHistoryHint: "This provider is not in the current list but remains saved as excluded. Untick to remove it.",
+      prefMatchTitle: "Model matching",
+      prefCommunityAliases: "Recognize aliases listed in the community table",
+      prefCommunityAliasesHint: "Match model aliases from the community price table",
+      prefStripPrefix: "Retry without the provider prefix if no price is found",
+      prefStripPrefixHint: "For example, if openrouter/model-a has no price, try model-a.",
+      prefAliasSource: "Model used",
+      prefAliasTarget: "Use prices from",
+      prefAliasesTitle: "Model aliases",
+      prefAliasAdd: "Apply pricing",
+      prefAliasExists: "Already set",
+      prefAliasNoModels: "No models available",
+      prefAliasRemove: "Remove",
+      prefAliasNote: "If needed, choose a reference model for estimates. This never switches models. Manual prices take priority.",
+      prefShowRequests: "Show requests",
+      prefMatchIntro: "Use these rules if the model name differs from the price list. If estimates look right, leave them unchanged.",
+      prefAliasPick: "Select a model"
     }
   };
 
   // client-entry.js
+  for (const lang of Object.keys(strings_default)) Object.assign(strings_default[lang], settings_strings_default[lang]);
   function create(React) {
-    return plugin(React, '.usi{--ui-ink: var(--dsw-alias-label-primary);--ui-muted: var(--dsw-alias-label-secondary);--ui-border: var(--dsw-alias-border-l2);--ui-bg: var(--dsw-alias-bg-base);--ui-soft: color-mix(in srgb, var(--ui-ink) 6%, transparent);--ui-accent: color-mix(in srgb, var(--dsw-alias-state-success-primary) 68%, var(--dsw-alias-brand-primary));color:var(--ui-ink);font:inherit;font-variant-numeric:tabular-nums}.usi *,.usi{box-sizing:border-box}.usi.page{flex:1;min-height:0;overflow:auto;background:var(--ui-bg);font-size:14px;container-type:inline-size}.usi main{max-width:1160px;margin:auto;padding:28px clamp(12px,4%,46px) 60px}.usi h1,.usi h2{font-size:21px;letter-spacing:-.025em;margin:0;font-weight:650}.usi h2{font-size:16px}.usi .row,.usi nav,.usi header,.usi .strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.usi header{justify-content:space-between;gap:12px}.usi nav{border-bottom:1px solid var(--ui-border);padding:18px 0 12px;gap:4px;margin-bottom:16px}.usi .scope-picks{min-width:0;max-width:100%;gap:6px}.usi .scope-picks select{min-width:0;max-width:min(100%,240px);text-overflow:ellipsis;cursor:pointer}.usi .scope-picks button{min-width:32px;padding:4px 8px}.usi button,.usi input,.usi select,.usi.badge{font:inherit;color:inherit;background:transparent;border:1px solid transparent;border-radius:8px;min-height:32px;padding:5px 10px}.usi button,.usi.badge{cursor:pointer;transition:background .15s}.usi button:hover,.usi.badge:hover,.usi button[aria-pressed=true]{background:var(--ui-soft)}.usi button[aria-pressed=true]{font-weight:650;box-shadow:inset 0 -2px var(--ui-accent)}.usi button:disabled{cursor:default;opacity:.55}.usi input,.usi select,.usi .border{border-color:var(--ui-border);max-width:100%;background:var(--ui-bg)}.usi :focus-visible,.usi:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}.usi .muted,.usi small,.usi label,.usi th{color:var(--ui-muted);font-size:12px;font-weight:450;line-height:1.6}.usi .metric,.usi section{border:1px solid var(--ui-border);border-radius:16px;padding:18px;min-width:0}.usi section{margin-top:18px}.usi .strip{gap:10px;margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr))}.usi .metric b{display:block;margin:6px 0 0;font-size:clamp(18px,2.1cqw,25px);font-weight:600;letter-spacing:-.03em;overflow-wrap:anywhere}.usi .metric:first-child{background:color-mix(in srgb,var(--ui-accent) 8%,transparent);border-color:color-mix(in srgb,var(--ui-accent) 30%,transparent)}.usi .notice{margin-top:12px;border-left:3px solid var(--ui-accent);background:var(--ui-soft);padding:8px 12px;overflow-wrap:anywhere;border-radius:4px}.usi .scroll{overflow:auto;margin-top:12px}.usi table{border-collapse:collapse;white-space:nowrap;font-size:13px;width:100%}.usi th,.usi td{text-align:right;padding:11px 10px;border-bottom:1px solid var(--ui-border)}.usi th:first-child,.usi td:first-child{text-align:left;position:sticky;left:0;background:var(--ui-bg);max-width:clamp(135px,26cqw,310px);overflow:hidden;text-overflow:ellipsis}.usi th:has(.sort-head){padding:4px 6px}.usi .sort-head{display:inline-flex;align-items:center;gap:4px;padding:5px 3px;font-variant-numeric:tabular-nums}.usi .sort-head span{width:1em;opacity:.55;text-align:center}.usi th[aria-sort] .sort-head{color:var(--ui-ink);font-weight:600}.usi th[aria-sort] .sort-head span,.usi .sort-head:hover span{opacity:1;color:var(--dsw-alias-state-business-primary)}.usi .cut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;max-width:100%;text-align:left}.usi td small{display:block}.usi .price-grid{max-height:clamp(300px,62vh,780px);scroll-padding-top:46px;scroll-padding-left:clamp(140px,23cqw,260px)}.usi .price-grid table{border-collapse:separate;border-spacing:0}.usi .price-grid td,.usi .price-grid th{padding:5px 6px}.usi .price-grid th{position:sticky;top:0;background:var(--ui-bg);z-index:2}.usi .price-grid th:first-child{z-index:3}.usi .price-grid td:first-child{z-index:1;min-width:clamp(140px,23cqw,260px);white-space:normal;overflow-wrap:anywhere;font-weight:500}.usi .price-grid input{width:clamp(84px,8.5cqw,110px);padding:5px 6px;text-align:right;font-variant-numeric:tabular-nums;border-color:transparent;border-radius:5px;appearance:textfield}.usi .price-grid input::-webkit-inner-spin-button,.usi .price-grid input::-webkit-outer-spin-button{appearance:none;margin:0}.usi .price-grid td:first-child input{width:100%;text-align:left}.usi .price-grid input:hover,.usi .price-grid input:focus,.usi .price-grid input:placeholder-shown{border-color:var(--ui-border)}.usi .price-grid tr:hover td:not(:first-child),.usi .price-grid tr:focus-within td:not(:first-child){background:var(--ui-soft)}.usi .price-grid td:last-child small{max-width:130px;white-space:normal;overflow-wrap:anywhere}.usi .price-grid button:disabled{border-color:transparent}.usi .price-grid form{margin:0}.usi.badge{display:flex;align-items:center;justify-content:center;width:100%;gap:7px;font-size:12px;white-space:nowrap;min-width:0;padding:6px 4px}.usi.badge b{overflow:hidden;text-overflow:ellipsis}.usi.badge svg{color:var(--ui-accent);flex:none}.usi .uih-hm-cell:hover{stroke:var(--ui-ink)}.usi progress{accent-color:var(--ui-accent);height:6px;max-width:100%}@container (max-width:620px){.usi section,.usi .metric{padding:12px}.usi .strip{grid-template-columns:repeat(2,minmax(0,1fr))}.usi button{padding:5px 7px}.usi main{padding-top:14px}.usi h1{font-size:19px}}.usi .facts{margin:16px 0 24px}.usi .facts b{font-size:17px;overflow-wrap:anywhere}.usi .hours{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:clamp(2px,.5cqw,6px);height:144px;margin:12px 0 32px;border-bottom:1px solid var(--ui-border)}.usi .hours>button{min-width:0;border:0;padding:0;position:relative;display:flex;align-items:flex-end;border-radius:4px 4px 0 0}.usi .hours>button:focus-visible{outline:2px solid var(--ui-accent)}.usi .hours i{width:100%;background:var(--ui-accent);opacity:.45;border-radius:4px 4px 0 0}.usi .hours .golden i,.usi .hours>button:hover i,.usi .hours>button:focus i{opacity:1}.usi .hours .golden{background:var(--ui-soft)}.usi .hours small{position:absolute;top:100%;left:0;padding-top:4px}.usi details{border-top:1px solid var(--ui-border);padding:12px 0}.usi summary{cursor:pointer;font-weight:600}.usi summary span{float:right;font-weight:450}.usi details header{padding:8px 0 0 18px;overflow-wrap:anywhere}@container (max-width:620px){.usi summary span{float:none;display:block;margin:4px 0 0 16px;font-size:13px}.usi .facts .metric{padding:10px}.usi .facts b{font-size:15px}}.usi .habit-view{font-variant-numeric:tabular-nums}.usi .habit-pick{gap:2px;font-size:13px}.usi .week-grid{display:grid;grid-template-columns:36px repeat(24,minmax(0,1fr));gap:clamp(3px,.45cqw,6px);align-items:center;min-width:636px;padding:4px;text-align:center}.usi .week-grid button{border:0;min-height:0;height:clamp(22px,2.6cqw,31px);padding:0;border-radius:4px}.usi .week-grid .no-slot{border:1px dashed var(--ui-border)}.usi .habit-view .level-0{background:var(--ui-soft)}.usi .habit-view .level-1{background:color-mix(in srgb,var(--ui-accent) 22%,var(--ui-bg))}.usi .habit-view .level-2{background:color-mix(in srgb,var(--ui-accent) 40%,var(--ui-bg))}.usi .habit-view .level-3{background:color-mix(in srgb,var(--ui-accent) 62%,var(--ui-bg))}.usi .habit-view .level-4{background:color-mix(in srgb,var(--ui-accent) 88%,var(--ui-bg))}.usi .habit-view .picked{outline:1px solid var(--ui-ink);outline-offset:1px}.usi .heat-caption{justify-content:space-between;margin-top:8px}.usi .heat-caption i,.usi .team-head i,.usi .share-legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin:0 3px;vertical-align:middle}.usi .habit-stats,.usi .record-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));gap:12px;margin-top:14px}.usi .habit-stats b,.usi .record-grid b{display:block;font-size:17px;font-weight:600;margin:4px 0}.usi .team-head{margin:14px 0;font-size:13px}.usi .team-head .row{overflow-wrap:anywhere;min-width:0}.usi .team-row{display:grid;grid-template-columns:104px 148px 1fr 148px;gap:10px;align-items:center;font-size:13px;margin-top:10px}.usi .team-row span:last-child{text-align:right}.usi .team-track{display:flex;overflow:hidden;border-radius:4px;height:13px;background:var(--ui-soft)}.usi .share-plot{display:flex;gap:3px;min-width:max-content;padding:4px;height:150px}.usi .share-plot button{flex:1;display:flex;flex-direction:column-reverse;background:var(--ui-soft);min-width:11px;border:0;padding:0;border-radius:4px;overflow:hidden}.usi .share-plot i{width:100%}.usi .habit-view strong{font-size:13px}.usi .share-legend{margin-top:10px;overflow-wrap:anywhere}.usi .record-grid{grid-template-columns:repeat(auto-fit,minmax(min(206px,100%),1fr))}.usi .record-grid button{text-align:left;padding:12px;min-width:0}.usi .record-grid span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:normal;font-size:12px}@container (max-width:680px){.usi .team-row{grid-template-columns:1fr 1fr;font-size:12px;gap:4px}.usi .team-row small,.usi .team-track{grid-column:1/-1}.usi .team-track{grid-row:3;height:8px}.usi .habit-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}.usi .combo,.usi .habit-view{--plot-input: color-mix( in srgb, var(--dsw-alias-state-done-primary) 74%, var(--dsw-alias-state-business-primary) );--plot-teal: color-mix( in srgb, var(--dsw-alias-state-success-primary) 57%, var(--dsw-alias-chart-messages) );--plot-output: color-mix(in srgb, var(--plot-teal) 75%, var(--ui-ink));--plot-cacheRead: color-mix(in srgb, var(--dsw-alias-chart-messages) 58%, var(--ui-muted));--plot-rose: color-mix(in srgb, var(--dsw-alias-chart-tools) 48%, var(--dsw-alias-state-error-primary));--plot-cacheWrite: color-mix(in srgb, var(--plot-rose) 86%, var(--ui-ink));--plot-requests: var(--plot-cacheRead);--plot-amber: color-mix( in srgb, var(--dsw-alias-state-warn-primary) 62%, var(--dsw-alias-state-error-primary) );--plot-line: color-mix(in srgb, var(--plot-amber) 86%, var(--ui-ink));--plot-line-label: color-mix(in srgb, var(--plot-amber) 66%, var(--ui-ink));--plot-highlight: color-mix(in srgb, var(--plot-line) 8%, var(--ui-bg))}.usi .combo .axis-picks{gap:12px}.usi .axis-picks label{display:flex;gap:6px;align-items:center}.usi .axis-picks select{font-size:13px;font-weight:500;padding:4px 6px;color:var(--ui-ink);cursor:pointer}.usi .legend{margin:12px 0 4px;font-size:12px}.usi .legend .row{gap:4px}.usi .legend button{min-height:28px;user-select:none;padding:3px 7px}.usi .legend button[aria-pressed=true]{background:none;box-shadow:none;font-weight:500}.usi .legend button[aria-pressed=false]{text-decoration:line-through;color:var(--ui-muted)}.usi .legend button[aria-pressed=false] i{opacity:.25}.usi .legend button:hover{background:var(--ui-soft)}.usi .legend button{touch-action:manipulation}.usi .combo i{display:inline-block;vertical-align:middle;width:10px;height:10px;margin-right:6px;border-radius:3px}.usi .line-key{margin-left:8px;color:var(--plot-line-label);font-weight:500}.usi .line-key i{width:18px;height:2px;position:relative;background:var(--plot-line)}.usi .line-key i:after{content:"";position:absolute;left:6px;top:-2px;width:6px;height:6px;border-radius:50%;background:inherit}.usi .trend-frame{position:relative;min-width:0}.usi .trend-frame svg{display:block;cursor:crosshair;overflow:visible}.usi .trend-tip{position:absolute;top:50%;transform:translateY(-50%);z-index:3;border:1px solid var(--ui-border);background:var(--ui-bg);border-radius:12px;box-shadow:0 8px 24px var(--ui-soft);padding:12px;pointer-events:none;max-width:100%;font-size:12px}.usi .tip-numbers{display:grid;grid-template-columns:1fr auto auto;gap:5px 10px;margin-top:8px;align-items:baseline}.usi .tip-numbers>*{text-align:right}.usi .tip-numbers>:nth-child(-n+3){font-weight:650}.usi .tip-numbers span:first-child,.usi .tip-numbers span:has(+b){text-align:left;color:var(--ui-muted)}.usi .tip-numbers b{font-weight:500}.usi .tip-numbers .span-two{grid-column:2/4}.usi .trend-help{display:block;margin-top:6px}.usi .tip-actions{display:flex;justify-content:space-between;margin-top:6px}.usi .tip-actions button{pointer-events:auto;min-width:32px;background:var(--ui-soft)}@container (max-width:620px){.usi .combo .axis-picks{gap:6px}.usi .axis-picks label{flex-direction:column;align-items:start;gap:2px}.usi .axis-picks select{font-size:12px;padding:3px}.usi .legend button{padding:3px 4px}.usi .combo i{margin-right:4px}.usi .trend-tip{font-size:11px;padding:8px}}.usi .trend-wait{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--ui-muted)}.usi .report-pending{position:absolute;z-index:3;right:4%;background:var(--ui-bg);border-radius:8px;padding:4px 8px}.usi [aria-busy=true]{pointer-events:none}.usi .sync-status{min-height:30px;padding-top:6px;color:var(--ui-muted);font-size:12px}.usi .sync-status progress{width:min(120px,25%)}.usi .axis-picks button{font-size:13px}.usi .running-value{display:flex;justify-content:space-between;gap:6px;color:var(--plot-line-label);background:var(--plot-highlight);padding:5px 8px;border-radius:6px;margin-top:6px;font-weight:600;font-variant-numeric:tabular-nums}\n', strings_default, makeCharts, {
+    return plugin(React, `.usi{--ui-ink: var(--dsw-alias-label-primary);--ui-muted: var(--dsw-alias-label-secondary);--ui-border: var(--dsw-alias-border-l2);--ui-bg: var(--dsw-alias-bg-base);--ui-soft: color-mix(in srgb, var(--ui-ink) 6%, transparent);--ui-accent: color-mix(in srgb, var(--dsw-alias-state-success-primary) 68%, var(--dsw-alias-brand-primary));color:var(--ui-ink);font:inherit;font-variant-numeric:tabular-nums}.usi *,.usi{box-sizing:border-box}.usi.page{flex:1;min-height:0;overflow:auto;background:var(--ui-bg);font-size:14px;container-type:inline-size}.usi main{max-width:1160px;margin:auto;padding:28px clamp(12px,4%,46px) 60px}.usi h1,.usi h2{font-size:21px;letter-spacing:-.025em;margin:0;font-weight:650}.usi header h1{display:inline-flex;align-items:center;gap:7px}.usi header h1:before{content:"";width:26px;height:26px;flex:none;background:url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">%0A  <path d="M16 5 4 27h24L16 5Z" fill="%235476D8" fill-opacity=".13" stroke="%235476D8" stroke-width="2.5" stroke-linejoin="round"/>%0A  <path d="M8 20h7l7-3" stroke="%235476D8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>%0A  <path d="m23 16.5 8-4" stroke="%23159F89" stroke-width="2.5" stroke-linecap="round"/>%0A  <path d="M25 20h6" stroke="%237884DA" stroke-width="2.5" stroke-linecap="round"/>%0A  <path d="m27 23.5 4 1.5" stroke="%23DE9343" stroke-width="2.5" stroke-linecap="round"/>%0A</svg>%0A') center / contain no-repeat}.usi h2{font-size:16px}.usi .row,.usi nav,.usi header,.usi .strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.usi header{justify-content:space-between;gap:12px}.usi nav{border-bottom:1px solid var(--ui-border);padding:18px 0 12px;gap:4px;margin-bottom:16px}.usi .scope-picks{min-width:0;max-width:100%;gap:6px}.usi .scope-picks select{min-width:0;max-width:min(100%,240px);text-overflow:ellipsis;cursor:pointer}.usi .scope-picks button{min-width:32px;padding:4px 8px}.usi button,.usi input,.usi select,.usi.badge{font:inherit;color:inherit;background:transparent;border:1px solid transparent;border-radius:8px;min-height:32px;padding:5px 10px}.usi button,.usi.badge{cursor:pointer;transition:background .15s}.usi button:hover,.usi.badge:hover,.usi button[aria-pressed=true]{background:var(--ui-soft)}.usi button[aria-pressed=true]{font-weight:650;box-shadow:inset 0 -2px var(--ui-accent)}.usi button:disabled{cursor:default;opacity:.55}.usi input,.usi select,.usi .border{border-color:var(--ui-border);max-width:100%;background:var(--ui-bg)}.usi :focus-visible,.usi:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}.usi .muted,.usi small,.usi label,.usi th{color:var(--ui-muted);font-size:12px;font-weight:450;line-height:1.6}.usi .metric,.usi section{border:1px solid var(--ui-border);border-radius:16px;padding:18px;min-width:0}.usi section{margin-top:18px}.usi .strip{gap:10px;margin-top:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr))}.usi .metric b{display:block;margin:6px 0 0;font-size:clamp(18px,2.1cqw,25px);font-weight:600;letter-spacing:-.03em;overflow-wrap:anywhere}.usi .metric:first-child{background:color-mix(in srgb,var(--ui-accent) 8%,transparent);border-color:color-mix(in srgb,var(--ui-accent) 30%,transparent)}.usi .notice{margin-top:12px;border-left:3px solid var(--ui-accent);background:var(--ui-soft);padding:8px 12px;overflow-wrap:anywhere;border-radius:4px}.usi .scroll{overflow:auto;margin-top:12px}.usi table{border-collapse:collapse;white-space:nowrap;font-size:13px;width:100%}.usi th,.usi td{text-align:right;padding:11px 10px;border-bottom:1px solid var(--ui-border)}.usi th:first-child,.usi td:first-child{text-align:left;position:sticky;left:0;background:var(--ui-bg);max-width:clamp(135px,26cqw,310px);overflow:hidden;text-overflow:ellipsis}.usi th:has(.sort-head){padding:4px 6px}.usi .sort-head{display:inline-flex;align-items:center;gap:4px;padding:5px 3px;font-variant-numeric:tabular-nums}.usi .sort-head span{width:1em;opacity:.55;text-align:center}.usi th[aria-sort] .sort-head{color:var(--ui-ink);font-weight:600}.usi th[aria-sort] .sort-head span,.usi .sort-head:hover span{opacity:1;color:var(--dsw-alias-state-business-primary)}.usi .cut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;max-width:100%;text-align:left}.usi td small{display:block}.usi .price-grid{max-height:clamp(300px,62vh,780px);scroll-padding-top:46px;scroll-padding-left:clamp(140px,23cqw,260px)}.usi .price-grid table{border-collapse:separate;border-spacing:0}.usi .price-grid td,.usi .price-grid th{padding:5px 6px}.usi .price-grid th{position:sticky;top:0;background:var(--ui-bg);z-index:2}.usi .price-grid th:first-child{z-index:3}.usi .price-grid td:first-child{z-index:1;min-width:clamp(140px,23cqw,260px);white-space:normal;overflow-wrap:anywhere;font-weight:500}.usi .price-grid input{width:clamp(84px,8.5cqw,110px);padding:5px 6px;text-align:right;font-variant-numeric:tabular-nums;border-color:transparent;border-radius:5px;appearance:textfield}.usi .price-grid input::-webkit-inner-spin-button,.usi .price-grid input::-webkit-outer-spin-button{appearance:none;margin:0}.usi .price-grid td:first-child input{width:100%;text-align:left}.usi .price-grid input:hover,.usi .price-grid input:focus,.usi .price-grid input:placeholder-shown{border-color:var(--ui-border)}.usi .price-grid tr:hover td:not(:first-child),.usi .price-grid tr:focus-within td:not(:first-child){background:var(--ui-soft)}.usi .price-grid td:last-child small{max-width:130px;white-space:normal;overflow-wrap:anywhere}.usi .price-grid button:disabled{border-color:transparent}.usi .price-grid form{margin:0}.usi .zone-control{display:grid;gap:14px}.usi .zone-select{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px;max-width:720px}.usi .zone-select label{display:grid;min-width:0;gap:6px}.usi .zone-select select{min-width:0;color:var(--ui-ink);font-size:14px}.usi.badge{display:flex;align-items:center;justify-content:flex-start;width:100%;gap:7px;font-size:12px;white-space:nowrap;min-width:0;padding:6px 4px}.usi .usi-spinner{display:block;flex:none;color:var(--ui-accent)}.usi.badge .spinner-slot{width:14px;height:14px;flex:none}.usi.badge.compact{flex-direction:column;justify-content:center;gap:1px;padding:1px 0}.usi.badge.compact .spinner-slot,.usi.badge.compact .usi-spinner{width:10px;height:10px}.usi.badge b{overflow:hidden;text-overflow:ellipsis}.usi .uih-hm-cell:hover{stroke:var(--ui-ink)}.usi progress{accent-color:var(--ui-accent);height:6px;max-width:100%}.usi .community-link{color:var(--dsw-alias-brand-primary);text-underline-offset:3px;font-size:13px}.usi button.metric-help{display:inline-grid;place-items:center;vertical-align:middle;margin-left:5px;position:relative;width:14px;height:14px;padding:0;min-height:0;line-height:1;border-radius:50%;border:1px solid currentColor;color:var(--ui-muted);font-size:10px;cursor:help}.usi button.metric-help:after{content:"";position:absolute;inset:-3px}.usi .metric-tip{position:fixed;z-index:30;max-width:min(258px,calc(100vw - 20px));background:var(--ui-bg);color:var(--ui-ink);font-size:13px;font-weight:400;line-height:1.5;padding:8px 12px;border-radius:8px;box-shadow:0 5px 20px #0002;border:1px solid var(--ui-border);white-space:normal;pointer-events:auto}@container (max-width:620px){.usi section,.usi .metric{padding:12px}.usi .strip{grid-template-columns:repeat(2,minmax(0,1fr))}.usi button{padding:5px 7px}.usi main{padding-top:14px}.usi h1{font-size:19px}}.usi .facts{margin:16px 0 24px}.usi .facts b{font-size:17px;overflow-wrap:anywhere}.usi .hours{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:clamp(2px,.5cqw,6px);height:144px;margin:12px 0 32px;border-bottom:1px solid var(--ui-border)}.usi .hours>button{min-width:0;border:0;padding:0;position:relative;display:flex;align-items:flex-end;border-radius:4px 4px 0 0}.usi .hours>button:focus-visible{outline:2px solid var(--ui-accent)}.usi .hours i{width:100%;background:var(--ui-accent);opacity:.45;border-radius:4px 4px 0 0}.usi .hours .golden i,.usi .hours>button:hover i,.usi .hours>button:focus i{opacity:1}.usi .hours .golden{background:var(--ui-soft)}.usi .hours small{position:absolute;top:100%;left:0;padding-top:4px}.usi details{border-top:1px solid var(--ui-border);padding:12px 0}.usi summary{cursor:pointer;font-weight:600}.usi summary span{float:right;font-weight:450}.usi details header{padding:8px 0 0 18px;overflow-wrap:anywhere}@container (max-width:620px){.usi summary span{float:none;display:block;margin:4px 0 0 16px;font-size:13px}.usi .facts .metric{padding:10px}.usi .facts b{font-size:15px}}.usi .habit-view{font-variant-numeric:tabular-nums}.usi .habit-pick{gap:2px;font-size:13px}.usi .week-grid{display:grid;grid-template-columns:36px repeat(24,minmax(0,1fr));gap:clamp(3px,.45cqw,6px);align-items:center;min-width:636px;padding:4px;text-align:center}.usi .week-grid button{border:0;min-height:0;height:clamp(22px,2.6cqw,31px);padding:0;border-radius:4px}.usi .week-grid .no-slot{border:1px dashed var(--ui-border)}.usi .habit-view .level-0{background:var(--ui-soft)}.usi .habit-view .level-1{background:color-mix(in srgb,var(--ui-accent) 22%,var(--ui-bg))}.usi .habit-view .level-2{background:color-mix(in srgb,var(--ui-accent) 40%,var(--ui-bg))}.usi .habit-view .level-3{background:color-mix(in srgb,var(--ui-accent) 62%,var(--ui-bg))}.usi .habit-view .level-4{background:color-mix(in srgb,var(--ui-accent) 88%,var(--ui-bg))}.usi .habit-view .picked{outline:1px solid var(--ui-ink);outline-offset:1px}.usi .heat-caption{justify-content:space-between;margin-top:8px}.usi .heat-caption i,.usi .team-head i,.usi .share-legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin:0 3px;vertical-align:middle}.usi .habit-stats,.usi .record-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));gap:12px;margin-top:14px}.usi .habit-stats b,.usi .record-grid b{display:block;font-size:17px;font-weight:600;margin:4px 0}.usi .team-head{margin:14px 0;font-size:13px}.usi .team-head .row{overflow-wrap:anywhere;min-width:0}.usi .team-row{display:grid;grid-template-columns:104px 148px 1fr 148px;gap:10px;align-items:center;font-size:13px;margin-top:10px}.usi .team-row span:last-child{text-align:right}.usi .team-track{display:flex;overflow:hidden;border-radius:4px;height:13px;background:var(--ui-soft)}.usi .share-plot{display:flex;gap:3px;min-width:max-content;padding:4px;height:150px}.usi .share-plot button{flex:1;display:flex;flex-direction:column-reverse;background:var(--ui-soft);min-width:11px;border:0;padding:0;border-radius:4px;overflow:hidden}.usi .share-plot i{width:100%}.usi .habit-view strong{font-size:13px}.usi .share-legend{margin-top:10px;overflow-wrap:anywhere}.usi .record-grid{grid-template-columns:repeat(auto-fit,minmax(min(206px,100%),1fr))}.usi .record-grid button{text-align:left;padding:12px;min-width:0}.usi .record-grid span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:normal;font-size:12px}@container (max-width:680px){.usi .team-row{grid-template-columns:1fr 1fr;font-size:12px;gap:4px}.usi .team-row small,.usi .team-track{grid-column:1/-1}.usi .team-track{grid-row:3;height:8px}.usi .habit-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}.usi .combo,.usi .habit-view{--plot-input: color-mix( in srgb, var(--dsw-alias-state-done-primary) 74%, var(--dsw-alias-state-business-primary) );--plot-teal: color-mix( in srgb, var(--dsw-alias-state-success-primary) 57%, var(--dsw-alias-chart-messages) );--plot-output: color-mix(in srgb, var(--plot-teal) 75%, var(--ui-ink));--plot-cacheRead: color-mix(in srgb, var(--dsw-alias-chart-messages) 58%, var(--ui-muted));--plot-rose: color-mix(in srgb, var(--dsw-alias-chart-tools) 48%, var(--dsw-alias-state-error-primary));--plot-cacheWrite: color-mix(in srgb, var(--plot-rose) 86%, var(--ui-ink));--plot-requests: var(--plot-cacheRead);--plot-amber: color-mix( in srgb, var(--dsw-alias-state-warn-primary) 62%, var(--dsw-alias-state-error-primary) );--plot-line: color-mix(in srgb, var(--plot-amber) 86%, var(--ui-ink));--plot-line-label: color-mix(in srgb, var(--plot-amber) 66%, var(--ui-ink));--plot-highlight: color-mix(in srgb, var(--plot-line) 8%, var(--ui-bg))}.usi .combo .axis-picks{gap:12px}.usi .axis-picks label{display:flex;gap:6px;align-items:center}.usi .axis-picks select{font-size:13px;font-weight:500;padding:4px 6px;color:var(--ui-ink);cursor:pointer}.usi .legend{margin:12px 0 4px;font-size:12px}.usi .legend .row{gap:4px}.usi .legend button{min-height:28px;user-select:none;padding:3px 7px}.usi .legend button[aria-pressed=true]{background:none;box-shadow:none;font-weight:500}.usi .legend button[aria-pressed=false]{text-decoration:line-through;color:var(--ui-muted)}.usi .legend button[aria-pressed=false] i{opacity:.25}.usi .legend button:hover{background:var(--ui-soft)}.usi .legend button{touch-action:manipulation}.usi .combo i{display:inline-block;vertical-align:middle;width:10px;height:10px;margin-right:6px;border-radius:3px}.usi .line-key{margin-left:8px;color:var(--plot-line-label);font-weight:500}.usi .line-key i{width:18px;height:2px;position:relative;background:var(--plot-line)}.usi .line-key i:after{content:"";position:absolute;left:6px;top:-2px;width:6px;height:6px;border-radius:50%;background:inherit}.usi .trend-frame{position:relative;min-width:0}.usi .trend-frame svg{display:block;cursor:crosshair;overflow:visible}.usi .trend-tip{position:absolute;top:50%;transform:translateY(-50%);z-index:3;border:1px solid var(--ui-border);background:var(--ui-bg);border-radius:12px;box-shadow:0 8px 24px var(--ui-soft);padding:12px;pointer-events:none;max-width:100%;font-size:12px}.usi .tip-numbers{display:grid;grid-template-columns:1fr auto auto;gap:5px 10px;margin-top:8px;align-items:baseline}.usi .tip-numbers>*{text-align:right}.usi .tip-numbers>:nth-child(-n+3){font-weight:650}.usi .tip-numbers span:first-child,.usi .tip-numbers span:has(+b){text-align:left;color:var(--ui-muted)}.usi .tip-numbers b{font-weight:500}.usi .tip-numbers .span-two{grid-column:2/4}.usi .trend-help{display:block;margin-top:6px}.usi .tip-actions{display:flex;justify-content:space-between;margin-top:6px}.usi .tip-actions button{pointer-events:auto;min-width:32px;background:var(--ui-soft)}@container (max-width:620px){.usi .combo .axis-picks{gap:6px}.usi .axis-picks label{flex-direction:column;align-items:start;gap:2px}.usi .axis-picks select{font-size:12px;padding:3px}.usi .legend button{padding:3px 4px}.usi .combo i{margin-right:4px}.usi .trend-tip{font-size:11px;padding:8px}}.usi .trend-wait{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--ui-muted)}.usi .report-pending{position:absolute;z-index:3;right:4%;background:var(--ui-bg);border-radius:8px;padding:4px 8px}.usi [aria-busy=true]{pointer-events:none}.usi .sync-status{min-height:30px;padding-top:6px;color:var(--ui-muted);font-size:12px}.usi .sync-status progress{width:min(120px,25%)}.usi .axis-picks button{font-size:13px}.usi .running-value{display:flex;justify-content:space-between;gap:6px;color:var(--plot-line-label);background:var(--plot-highlight);padding:5px 8px;border-radius:6px;margin-top:6px;font-weight:600;font-variant-numeric:tabular-nums}.usi .usi-pref{display:grid;gap:0}.usi .usi-pref-section{display:grid;gap:10px}.usi .usi-pref-section>small{display:block}.usi .pref-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px 14px;align-items:end;max-width:620px}.usi .pref-field{display:grid;gap:5px;min-width:0}.usi .pref-field>span{color:var(--ui-muted);font-size:12px;line-height:1.5}.usi .pref-field select{min-width:0;width:100%;color:var(--ui-ink);font-size:14px;cursor:pointer}.usi .pref-checks{display:flex;flex-wrap:wrap;gap:4px 18px}.usi .pref-check{display:inline-flex;align-items:center;gap:7px;min-height:32px;color:var(--ui-ink);font-size:13px;cursor:pointer}.usi .pref-check input{min-height:0;width:16px;height:16px;margin:0;padding:0;accent-color:var(--ui-accent);cursor:pointer}.usi .pref-check[data-disabled=true]{color:var(--ui-muted);cursor:default}.usi .pref-check[data-disabled=true] input{cursor:default;opacity:.55}.usi .pref-options{list-style:none;margin:0;padding:0 4px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:2px 14px;max-height:260px;overflow:auto}.usi .pref-option{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}.usi .pref-option .pref-check{min-width:0}.usi .pref-option .pref-check span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.usi .pref-option-history{opacity:.85}.usi .pref-tag{flex:none;border:1px solid var(--ui-border);border-radius:999px;padding:0 7px;font-size:11px;line-height:1.7;white-space:nowrap}.usi .pref-alias-add{display:flex;flex-wrap:wrap;align-items:end;gap:8px}.usi .pref-alias-add .pref-field{flex:1 1 190px;max-width:280px}.usi .pref-alias-add button{border-color:var(--ui-border);white-space:nowrap}.usi .pref-alias-list{list-style:none;margin:2px 0 0;padding:0;display:grid;gap:6px}.usi .pref-alias-row{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto;align-items:end;gap:8px;max-width:820px}.usi .pref-alias-row button{border-color:var(--ui-border);white-space:nowrap}.usi .pref-alias-arrow{color:var(--ui-muted);padding-bottom:8px;line-height:1}@container (max-width: 520px){.usi .pref-alias-row{grid-template-columns:minmax(0,1fr)}.usi .pref-alias-arrow{display:none}.usi .pref-alias-row button{justify-self:start}}
+`, strings_default, makeCharts, {
       createTrend,
       readTrend,
       resolveGrain,

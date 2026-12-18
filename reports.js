@@ -1,4 +1,7 @@
+import { matchedId } from './catalog.js'
+import { tariff } from './community.js'
 import { habitProfile } from './habit-profile.js'
+import { beijing, clock, zoneName, shiftDay } from './time-zones.js'
 export const fields = ['input', 'cacheRead', 'cacheWrite', 'output']
 export const dayOf = (time) => new Date(time + 8 * 3600000).toISOString().slice(0, 10)
 export function atPeak(time) {
@@ -29,7 +32,8 @@ function sum() {
     unpriced: 0,
   }
 }
-const hourSQL = '(CAST(r.time/3600000 AS INTEGER)+8)%24'
+const unbilled = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, peak: 1 }
+const shanghaiHour = '(CAST(r.time/3600000 AS INTEGER)+8)%24'
 function trendSum(date) {
   return { date, ...sum(), costs: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }
 }
@@ -70,19 +74,28 @@ function amountOf(row, rate, multiplier) {
 }
 
 // Stop at the first inactive day, rather than scanning years of older requests.
-function currentStreak(db, completed) {
-  const statement = db.prepare(`SELECT 1 FROM requests WHERE day=? AND ${completed} LIMIT 1`)
-  const today = Date.now(),
-    active = (offset) => statement.get(dayOf(today - offset * 86400000))
+function currentStreak(reports, completed) {
+  const { db, today, localDays } = reports
+  const statement = db.prepare(
+    localDays
+      ? `SELECT 1 FROM requests WHERE day BETWEEN ? AND ? AND ${completed} AND prism_day(time)=? LIMIT 1`
+      : `SELECT 1 FROM requests WHERE day=? AND ${completed} LIMIT 1`,
+  )
+  function active(offset) {
+    const date = shiftDay(today, -offset)
+    return localDays ? statement.get(shiftDay(date, -1), shiftDay(date, 1), date) : statement.get(date)
+  }
   const end = active(0) ? 0 : 1
   let length = 0
   while (active(end + length)) length++
   return length
 }
-function habitsOf(reports, source, params, from, to, rates, holidays, expanded) {
+function habitsOf(reports, source, params, from, to, expanded) {
+  const hourSQL = reports.localDays ? 'prism_hour(r.time)' : shanghaiHour
+  const block = reports.localDays ? 'prism_block(r.time)' : 'CAST(r.time/600000 AS INTEGER)%6'
   const completed = "kind IN ('request','compaction')"
   const db = reports.db
-  const streak = (reports.streak ??= currentStreak(db, completed))
+  const streak = (reports.streak ??= currentStreak(reports, completed))
   const hours = Array(24).fill(0),
     models = new Map()
   let requests = 0,
@@ -91,14 +104,14 @@ function habitsOf(reports, source, params, from, to, rates, holidays, expanded) 
     eligible = 0,
     peak = 0
   const extra = expanded
-    ? `session, CAST(r.time/600000 AS INTEGER)%6 AS block,
+    ? `session, ${block} AS block,
     SUM(input) input,SUM(output) output,SUM(cacheRead) cacheRead,SUM(cacheWrite) cacheWrite,`
     : ''
   const rows = db
     .prepare(
-      `SELECT day, ${hourSQL} AS hour, model, peak, ${extra}
+      `SELECT day, ${hourSQL} AS hour, model, peak, ${reports.tariffColumn} AS tariffId, ${extra}
     COUNT(*) AS n, SUM(session IN (SELECT session FROM subagents)) AS children
-    ${source} AND ${completed} AND day BETWEEN ? AND ? GROUP BY day,hour,model,peak
+    ${source} AND ${completed} AND day BETWEEN ? AND ? GROUP BY day,hour,model,peak,tariffId
     ${expanded ? ',block,session ORDER BY day,hour,block,session,model' : ''}`,
     )
     .iterate(...params, from, to)
@@ -109,9 +122,10 @@ function habitsOf(reports, source, params, from, to, rates, holidays, expanded) 
     models.set(r.model, (models.get(r.model) || 0) + r.n)
     const day = new Date(r.day).getUTCDay()
     if (day > 0 && day < 6) weekdays += r.n
-    if (rates.get(r.model.toLowerCase())?.peak > 1) {
+    const rate = reports.rate(r)
+    if (rate?.eligible || rate?.peak > 1) {
       eligible += r.n
-      if (r.peak && !holidays.has(r.day)) peak += r.n
+      if (rate.high || reports.multiplier(r, rate) > 1) peak += r.n
     }
   }
   // Consume a statement once, without retaining the complete history in JS.
@@ -119,8 +133,8 @@ function habitsOf(reports, source, params, from, to, rates, holidays, expanded) 
   if (expanded) {
     profile = habitProfile(rows, from, to, (r) => {
       accumulate(r)
-      const rate = rates.get(r.model.toLowerCase())
-      return amountOf(r, rate, r.peak && !holidays.has(r.day) ? rate?.peak : 1)
+      const rate = reports.rate(r)
+      return amountOf(r, rate, reports.multiplier(r, rate))
     })
   } else for (const r of rows) accumulate(r)
   // Rolling three-hour windows can span midnight. Ties go to the earliest start.
@@ -147,11 +161,71 @@ export class Reports {
   constructor(db) {
     this.db = db
     this.version = db.prepare('PRAGMA data_version')
+    // Pick the rate before SQL aggregation: two requests in the same hour may
+    // belong to different context tiers or historical periods.
+    db.function('prism_rate', (model, time, size, provider) => {
+      if (this.excluded.has(provider)) return -1
+      const entry = this.lookup(model)
+      return entry?.key ? tariff(entry, time, size, this.billing) : 0
+    })
+    db.function('prism_day', (time) => this.local(time).day)
+    db.function('prism_hour', (time) => this.local(time).hour)
+    db.function('prism_block', (time) => this.local(time).block)
+    db.function('prism_peak', (time) => {
+      const b = this.billing(time)
+      return Number(b.peak && !this.holidays.has(b.day))
+    })
   }
-  // Invalidate on local writes, external commits, a Beijing date boundary or a workspace rename.
+  configure(timeZone = beijing, billingZone = beijing) {
+    if (this.statsZone === timeZone && this.priceZone === billingZone) return
+    const stats = zoneName(timeZone),
+      billing = zoneName(billingZone)
+    this.local = clock(stats)
+    this.billing = stats === billing ? this.local : clock(billing)
+    this.localDays = stats !== beijing
+    this.localized = this.localDays || billing !== beijing
+    this.statsZone = timeZone
+    this.priceZone = billingZone
+  }
+  lookup(name) {
+    return this.rates.get(matchedId(name, this.rates, this.stripPrefix))
+  }
+  rate(row) {
+    if (row.tariffId === -1) return unbilled
+    return row.tariffId ? this.tariffs[row.tariffId] : this.lookup(row.model)
+  }
+  multiplier(row, rate) {
+    return !row.tariffId && row.peak && (this.localized || !this.holidays.has(row.day)) ? rate?.peak : 1
+  }
+  get tariffColumn() {
+    return this.tariffs || this.excluded.size
+      ? 'prism_rate(r.model,r.time,r.input+r.cacheRead,r.provider)'
+      : '0'
+  }
+  // Keep the indexed precomputed path when using the original Shanghai calendar.
+  // For other calendars the exact day can only differ from the indexed day by one.
+  source(filters, params, lo, hi) {
+    if (!this.localized) return `FROM requests r ${filters}`
+    const date = this.localDays ? 'prism_day(time)' : 'day'
+    let bounds = ''
+    if (lo && this.localDays) {
+      bounds = 'WHERE day BETWEEN ? AND ?'
+      params.unshift(shiftDay(lo, -1), shiftDay(hi, 1))
+    }
+    return `FROM (SELECT session,seq,time,${date} AS day,prism_peak(time) AS peak,provider,model,kind,input,cacheRead,cacheWrite,output,latency,firstToken FROM requests ${bounds}) r ${filters}`
+  }
+  // Invalidate on local writes, external commits, a reporting date boundary or a workspace rename.
   report(args = {}, names = new Map(), context) {
     const { rates, holidays, revision, status } = context
-    const generation = JSON.stringify([revision, this.version.get().data_version, dayOf(Date.now())])
+    this.configure(args.timeZone, args.billingZone)
+    this.today = this.local(Date.now()).day
+    const generation = JSON.stringify([
+      revision,
+      this.version.get().data_version,
+      this.today,
+      this.statsZone,
+      this.priceZone,
+    ])
     if (this.generation !== generation) {
       this.generation = generation
       this.cache.clear()
@@ -159,6 +233,9 @@ export class Reports {
       this.streak = null
       this.weight = 0
     }
+    this.stripPrefix = context.rules?.stripPrefix
+    this.excluded = new Set(context.rules?.excluded)
+    this.tariffs = context.tariffs
     this.rates = rates
     this.holidays = holidays
     const key = JSON.stringify([args, [...names]])
@@ -203,9 +280,16 @@ export class Reports {
     } = {},
     names = new Map(),
   ) {
+    if (view === 'catalog')
+      return {
+        history: this.db
+          .prepare('SELECT DISTINCT model,provider FROM requests UNION SELECT model,provider FROM web_calls')
+          .all(),
+      }
     const history = allTime === true || allTime === '1'
     if (history && (from !== undefined || to !== undefined || hour != null)) throw Error('range')
-    if (from === undefined) from = dayOf(Date.now())
+    if (from === undefined) from = this.today
+    const hourSQL = this.localDays ? 'prism_hour(r.time)' : shanghaiHour
     if (to === undefined) to = from
     if (
       !validDate(from) ||
@@ -245,22 +329,30 @@ export class Reports {
       filters += ' AND r.session=?'
       params.push(session)
     }
-    const source = `FROM requests r ${filters}`
+    const source = this.source(filters, params)
     if (history) {
       // Resolve on every refresh so imported history and changed filters take effect.
       from =
         this.db.prepare(`SELECT day ${source} AND day<=? ORDER BY day LIMIT 1`).get(...params, to)?.day ?? to
     }
+    const start = year ? `${year}-01-01` : from,
+      end = year ? `${year}-12-31` : to
+    const queryParams = [...params]
+    const ranged = this.source(
+      filters,
+      queryParams,
+      calendar ? start : from < start ? from : start,
+      calendar ? end : to > end ? to : end,
+    )
     if (view === 'prices') {
       const rows = this.db
         .prepare(
-          `SELECT DISTINCT model ${source} AND day BETWEEN ? AND ? ${hour != null ? ' AND ' + hourSQL + '=?' : ''} ORDER BY model`,
+          `SELECT DISTINCT model ${ranged} AND day BETWEEN ? AND ? ${hour != null ? ' AND ' + hourSQL + '=?' : ''} ORDER BY model`,
         )
-        .all(...params, from, to, ...(hour != null ? [Number(hour)] : []))
-      return { missing: rows.map((r) => r.model).filter((model) => !this.rates.has(model.toLowerCase())) }
+        .all(...queryParams, from, to, ...(hour != null ? [Number(hour)] : []))
+      return { missing: rows.map((r) => r.model).filter((model) => !this.lookup(model)) }
     }
-    const start = year ? `${year}-01-01` : from,
-      end = year ? `${year}-12-31` : to
+
     // Seek to the closest matching day outside the displayed year, independent of the trend range.
     const adjacentYear = (edge, order, boundary) => {
       const row = this.db
@@ -287,15 +379,15 @@ export class Reports {
     const bounds = union ? [from, to, lo, hi] : [lo, hi]
     const rows = this.db
       .prepare(
-        `SELECT day,peak,model,${dimensions}${details}
+        `SELECT day,peak,model,${this.tariffColumn} AS tariffId,${dimensions}${details}
       ${byHour ? `CASE WHEN day BETWEEN ? AND ? THEN ${hourSQL} ELSE -1 END` : '-1'} AS slot,
       COUNT(*) requests,SUM(input) input,SUM(output) output,SUM(cacheRead) cacheRead,SUM(cacheWrite) cacheWrite,
       SUM(CASE WHEN latency>firstToken THEN output ELSE 0 END) generated,
       SUM(CASE WHEN latency>firstToken THEN latency-firstToken ELSE 0 END) ms
- ${source} AND (${union ? 'day BETWEEN ? AND ? OR ' : ''}day BETWEEN ? AND ?)
- GROUP BY day,peak,model,${dimensions}slot`,
+ ${ranged} AND (${union ? 'day BETWEEN ? AND ? OR ' : ''}day BETWEEN ? AND ?)
+ GROUP BY day,peak,model,tariffId,${dimensions}slot`,
       )
-      .iterate(...(byHour ? [from, to] : []), ...params, ...bounds)
+      .iterate(...(byHour ? [from, to] : []), ...queryParams, ...bounds)
     const hours = new Map()
     const days = new Map(),
       models = new Map(),
@@ -308,8 +400,8 @@ export class Reports {
       overheadTotal = sum()
     const total = sum()
     for (const r of rows) {
-      const rate = this.rates.get(r.model.toLowerCase())
-      const multiplier = r.peak && !this.holidays.has(r.day) ? rate?.peak : 1
+      const rate = this.rate(r)
+      const multiplier = this.multiplier(r, rate)
       const amount = amountOf(r, rate, multiplier)
       if (wantsDays) {
         if (!days.has(r.day)) days.set(r.day, trendSum(r.day))
@@ -359,19 +451,17 @@ export class Reports {
         : this.db
             .prepare(
               `SELECT tool,COUNT(*) calls,SUM(failed) failed FROM web_calls r
-      ${filters} AND day BETWEEN ? AND ? GROUP BY tool`,
+      ${filters} AND ${this.localDays ? 'CASE WHEN time IS NULL THEN day ELSE prism_day(time) END' : 'day'} BETWEEN ? AND ? GROUP BY tool`,
             )
             .all(...params, from, to)
     const habits =
       detailed || view === 'habits'
         ? habitsOf(
             this,
-            hour == null ? source : `${source} AND ${hourSQL}=?`,
-            hour == null ? params : [...params, Number(hour)],
+            hour == null ? ranged : `${ranged} AND ${hourSQL}=?`,
+            hour == null ? queryParams : [...queryParams, Number(hour)],
             from,
             to,
-            this.rates,
-            this.holidays,
             profile === '1',
           )
         : undefined

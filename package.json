@@ -34,9 +34,12 @@
     "ledger.js",
     "pricing.js",
     "reports.js",
+    "time-zones.js",
     "sync.js",
     "reader.js",
-    "prices.json",
+    "community.js",
+    "catalog.js",
+    "holidays.json",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg"

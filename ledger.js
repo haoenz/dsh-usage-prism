@@ -1,3 +1,4 @@
+import { defaults, validateRules } from './catalog.js'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { extract, normalizeUsage } from './events.js'
@@ -37,9 +38,21 @@ export class Ledger {
       CREATE INDEX IF NOT EXISTS by_day ON requests(day);
       CREATE TABLE IF NOT EXISTS subagents(session TEXT PRIMARY KEY REFERENCES sessions(id));
       CREATE TABLE IF NOT EXISTS web_calls(session TEXT REFERENCES sessions(id), seq TEXT, day TEXT,
-        model TEXT, provider TEXT, tool TEXT, failed INTEGER, PRIMARY KEY(session,seq)) WITHOUT ROWID;
+        model TEXT, provider TEXT, tool TEXT, failed INTEGER,time INTEGER, PRIMARY KEY(session,seq)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS replay_aux(session TEXT,seq TEXT,requestId TEXT,live TEXT,PRIMARY KEY(session,seq), UNIQUE(session,live)) WITHOUT ROWID;
  CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value INTEGER);`)
+    // Older web event rows only stored the Beijing date. Re-read just their source logs once.
+    if (
+      !this.db
+        .prepare('PRAGMA table_info(web_calls)')
+        .all()
+        .some((c) => c.name === 'time')
+    ) {
+      this.transaction(() => {
+        this.db.exec(`ALTER TABLE web_calls ADD COLUMN time INTEGER;
+           UPDATE sessions SET stamp='' WHERE id IN (SELECT session FROM web_calls);`)
+      })
+    }
     this.db.prepare('INSERT OR IGNORE INTO metadata VALUES(?,?)').run('auxImportBefore', Date.now())
     this.session = this.db.prepare(`INSERT INTO sessions VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
       workspace=excluded.workspace,title=excluded.title,parent=excluded.parent,stamp=excluded.stamp`)
@@ -47,9 +60,12 @@ export class Ledger {
     this.put = this.db.prepare('INSERT INTO requests VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     this.known = this.db.prepare('SELECT stamp,title FROM sessions WHERE id=?')
     this.clearWeb = this.db.prepare('DELETE FROM web_calls WHERE session=?')
-    this.web = this.db.prepare('INSERT INTO web_calls VALUES(?,?,?,?,?,?,?)')
+    this.web = this.db.prepare('INSERT INTO web_calls VALUES(?,?,?,?,?,?,?,?)')
     this.markAgent = this.db.prepare('INSERT OR IGNORE INTO subagents VALUES(?)')
     this.clearAgent = this.db.prepare('DELETE FROM subagents WHERE session=?')
+    const stored = this.db.prepare("SELECT value FROM metadata WHERE key='prism-rules'").get()
+    this.rules = stored ? validateRules(JSON.parse(stored.value)) : defaults
+    this.pricing.merge(this.rules)
     this.reports = new Reports(this.db)
     this.external = this.db.prepare('PRAGMA data_version')
   }
@@ -60,9 +76,40 @@ export class Ledger {
     return {
       revision: this.revision,
       rates: this.rates,
+      rules: this.rules,
+      tariffs: this.pricing.community.feed?.prices,
       holidays: this.holidays,
       status: { ...this.status, warning: this.pricing.warning },
     }
+  }
+  syncPrices(first = false, load) {
+    // Commit the attempt before I/O, even if the network fails or DSH is restarted.
+    const claimed = this.db
+      .prepare("INSERT OR IGNORE INTO metadata VALUES('community-initial', ?)")
+      .run(Date.now()).changes
+    if (first && (!claimed || this.pricing.community.feed))
+      return Promise.resolve(this.pricing.community.status)
+    return this.pricing.community.sync(() => {
+      this.pricing.merge()
+      this.pricesRevision++
+      this.revision++
+    }, load)
+  }
+  saveRules(rules, previous) {
+    if (JSON.stringify(previous) !== JSON.stringify(this.rules)) throw Error('pricing-changed')
+    const next = validateRules(rules)
+    this.db.prepare("INSERT OR REPLACE INTO metadata VALUES('prism-rules',?)").run(JSON.stringify(next))
+    this.rules = next
+    this.pricing.merge(next)
+    this.revision++
+    this.pricesRevision++
+    return next
+  }
+  resetPrice(model) {
+    const result = this.pricing.reset(model)
+    this.pricesRevision++
+    this.revision++
+    return result
   }
   save(model, rate) {
     const result = this.pricing.save(model, rate)
@@ -77,6 +124,7 @@ export class Ledger {
     return this.sync.refresh(this, source, force)
   }
   close() {
+    this.pricing.community.controller?.abort()
     this.sync.controller.abort()
     this.db.close()
   }
@@ -167,7 +215,7 @@ export class Ledger {
         this.db.prepare('DELETE FROM replay_aux WHERE session=?').run(header.id)
       }
       for (const r of webCalls)
-        this.web.run(header.id, r.seq, dayOf(r.time), r.model, r.provider, r.tool, Number(r.failed))
+        this.web.run(header.id, r.seq, dayOf(r.time), r.model, r.provider, r.tool, Number(r.failed), r.time)
       for (const r of rows) {
         const kind = r.interrupted ? 'interrupted' : r.failed ? 'attempt' : r.category || r.kind
         this.put.run(

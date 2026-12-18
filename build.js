@@ -16,7 +16,7 @@ const bundle = async (entry, options = {}) =>
       ...options,
     })
   ).outputFiles[0].text
-const css = await bundle('style.css', { minify: true })
+const css = await bundle('style.css', { minify: true, loader: { '.svg': 'dataurl' } })
 const source = await bundle('client-entry.js', {
   format: 'iife',
   globalName: 'prism',

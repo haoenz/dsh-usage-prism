@@ -14,6 +14,7 @@ import {
   linePath,
   trendIndex,
   trendTipPosition,
+  stackOrder,
 } from './trend-data.js'
 export {
   DAY,
@@ -32,21 +33,22 @@ export {
   trendIndex,
   trendTipPosition,
   trendCount,
+  stackOrder,
   trendBucket,
   seriesPoint,
   SPARSE_HOURS,
 } from './trend-data.js'
 
-export function createTrend(React, short, useHours) {
+export function createTrend(React, short, useHours, formatCost) {
   const { createElement: h, useState, useEffect, useRef, useMemo } = React
   const color = (k) => 'var(--plot-' + k + ')'
   const num = (n) => n.toLocaleString('en-US')
+  const defaultCost = (v, axis = false) =>
+    '¥' + (axis && v >= 1000 ? short(v) : v > 0 && v < 0.01 ? Number(v.toPrecision(2)) : v.toFixed(2))
+  const cost = (v, axis = false) => (typeof formatCost === 'function' ? formatCost : defaultCost)(v, axis)
   const value = (k, v, axis = false) => {
     if (v == null) return '—'
-    if (k === 'cost')
-      return (
-        '¥' + (axis && v >= 1000 ? short(v) : v > 0 && v < 0.01 ? Number(v.toPrecision(2)) : v.toFixed(2))
-      )
+    if (k === 'cost') return cost(v, axis)
     if (k === 'speed') return (axis ? Number(v.toFixed(2)) : v.toFixed(1)) + ' t/s'
     if (k === 'hit') return (axis ? v : v.toFixed(1)) + '%'
     return k === 'requests' ? (axis && v >= 10000 ? short(v) : num(v)) : short(v)
@@ -292,22 +294,25 @@ export function createTrend(React, short, useHours) {
         )
     }
     if (hasBars)
-      points.forEach(({ stack }, i) => {
+      points.forEach(({ stack, order }, i) => {
         const x = center(i),
           focus = i === focusIndex
+        const visible = order ?? keys
         let v = 0
-        stack.forEach((n, j) => {
+        visible.forEach((k) => {
+          const j = keys.indexOf(k),
+            n = stack[j]
           if (!n) return
           const height = y(v, left) - y(v + n, left)
           v += n
           svg.push(
             h('rect', {
-              key: i + '-' + j,
+              key: i + '-' + k,
               x: x - barWidth / 2,
               y: y(v, left),
               width: barWidth,
               height,
-              fill: color(keys[j]),
+              fill: color(k),
               opacity: focus ? 1 : 0.96,
             }),
           )
@@ -497,7 +502,7 @@ export function createTrend(React, short, useHours) {
           h(Tooltip, {
             b: active,
             t,
-            available,
+            available: stacked ? stackOrder(active, bars).filter((k) => available.includes(k)) : available,
             running,
             position: trendTipPosition(center(cursor), width),
             onClose: pinned ? dismiss : null,

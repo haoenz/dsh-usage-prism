@@ -1,12 +1,49 @@
 import { lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, createHash } from 'node:crypto'
+import { Community, effective, displayRate } from './community.js'
 
 const fields = ['input', 'cacheRead', 'cacheWrite', 'output']
-let builtin
-function defaults() {
-  return (builtin ??= JSON.parse(readFileSync(new URL('./prices.json', import.meta.url), 'utf8')))
+// One-way fingerprints distinguish the old auto-seeded rows from user edits.
+// No price can be read from this set. New manual rows are never filtered.
+const seeded = new Set([
+  'c94864b2e58f9399cf661bab',
+  'e18462f6d7b6fa5e49efe346',
+  '48bc365ecc0baab2801c4dac',
+  '3479fe5a6ce5fbbe76f9258c',
+  '4826bd94c939e4e90ea86d82',
+  'fcd94a224b296fec5062b926',
+  'dbb643da47608f6cf5da6f0f',
+  'd928318b75fc0ac63ea60872',
+  '950b504174cbd51f52b2d421',
+  '285fb245d7c349281cd576ef',
+  '731ce9f210abf12cf8387c1f',
+  '8519be235c93664e5bf6d0fc',
+  '241084159e8dd1a65af4ba0c',
+  '0e67e1f0ef6695f4dda63bd7',
+  'dfb9f4f83cab3dc6e27b446b',
+  'b2a035dda28a55d7a7b11b16',
+  '0b33fcacc44ac081476e449c',
+  '9e7ecccc94d373bc19084c93',
+  'c311a36f99d152d244184ec9',
+  'ce59c8f46bd56c23ce4791c0',
+  'b3cd1fcf4fc990159c4a57f6',
+  '2e7f8651de121602bbdbfa16',
+  'cc76cff0d786475652975b3d',
+  '1fd0c91d7eb070658d2f9ff1',
+  'cbad68ce64d1554caab091b0',
+  'c5e1ade1cc3765138959fa21',
+  'a9ceb56a1ebd8fbccc694096',
+])
+function wasSeeded(key, r) {
+  return seeded.has(
+    createHash('sha256')
+      .update(JSON.stringify([key, r.input, r.cacheRead, r.cacheWrite, r.output, r.peak]))
+      .digest('hex')
+      .slice(0, 24),
+  )
 }
+const defaultHolidays = JSON.parse(readFileSync(new URL('./holidays.json', import.meta.url), 'utf8'))
 export function normalize(model, rate) {
   if (typeof model !== 'string' || !model.trim() || model.length > 200 || /[\x00-\x1f]/.test(model))
     throw Error('model')
@@ -44,6 +81,9 @@ function parse(raw) {
     }),
   )
   if (rates.size !== Object.keys(config.rates).length) throw Error('pricing')
+  if (config.format === undefined) {
+    for (const [key, rate] of rates) if (wasSeeded(key, rate)) rates.delete(key)
+  } else if (config.format !== 2) throw Error('pricing')
   return { holidays: new Set(config.holidays), rates }
 }
 function stamp(path) {
@@ -66,16 +106,21 @@ function unchanged(path, source) {
 export class Pricing {
   warning = ''
   constructor(dir) {
-    const fallback = defaults()
-    this.holidays = new Set(fallback.holidays)
-    this.rates = new Map(Object.entries(fallback.rates).map(([key, value]) => normalize(key, value)))
+    this.holidays = new Set(defaultHolidays)
+    this.manual = new Map()
+    this.community = new Community(dir)
+    this.merge()
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     this.file = join(dir, 'pricing.json')
     try {
-      writeFileSync(this.file, readFileSync(new URL('./prices.json', import.meta.url)), {
-        flag: 'wx',
-        mode: 0o600,
-      })
+      writeFileSync(
+        this.file,
+        JSON.stringify({ format: 2, holidays: defaultHolidays, rates: {} }, null, 2) + '\n',
+        {
+          flag: 'wx',
+          mode: 0o600,
+        },
+      )
     } catch (e) {
       if (e.code !== 'EEXIST') throw e
     }
@@ -89,15 +134,36 @@ export class Pricing {
     try {
       const data = parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
       this.holidays = data.holidays
-      this.rates = data.rates
+      this.manual = data.rates
+      this.merge()
       this.original.valid = true
     } catch {
       this.warning = 'pricing-invalid'
     }
   }
+  merge(rules = this.rules) {
+    this.rules = rules
+    this.rates = effective(this.manual, this.community.feed, rules)
+  }
+  list() {
+    const result = new Map(this.manual)
+    for (const [key, model] of this.community.feed?.models ?? [])
+      if (!result.has(key)) result.set(key, displayRate(model, this.community.feed))
+    return Object.fromEntries(result)
+  }
+  reset(model) {
+    if (!this.manual.has(model)) throw Error('model')
+    const next = new Map(this.manual)
+    next.delete(model)
+    this.write(next)
+    return { model }
+  }
   save(model, rate) {
     const [id, value] = normalize(model, rate)
-    const next = new Map(this.rates).set(id, value)
+    this.write(new Map(this.manual).set(id, value))
+    return { model: id, rate: value }
+  }
+  write(next) {
     const original = this.original
     if (!original) throw Error('pricing-changed')
     if (!unchanged(this.file, original)) throw Error('pricing-changed')
@@ -105,7 +171,11 @@ export class Pricing {
     let written, backup
     try {
       const raw =
-        JSON.stringify({ holidays: [...this.holidays], rates: Object.fromEntries(next) }, null, 2) + '\n'
+        JSON.stringify(
+          { format: 2, holidays: [...this.holidays], rates: Object.fromEntries(next) },
+          null,
+          2,
+        ) + '\n'
       writeFileSync(tmp, raw, { mode: 0o600, flag: 'wx' })
       if (!original.valid) {
         backup = `${this.file}.invalid.${randomUUID()}`
@@ -132,7 +202,7 @@ export class Pricing {
       throw e
     }
     this.warning = ''
-    this.rates = next
-    return { model: id, rate: value }
+    this.manual = next
+    this.merge()
   }
 }

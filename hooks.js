@@ -41,7 +41,11 @@ export function statusStore(load = api) {
       current = { ...current, offline: true }
     }
     for (const listener of listeners) listener()
-    if (!c.signal.aborted) timer = setTimeout(poll, current.offline ? 6000 : current.busy ? 2200 : 20000)
+    if (!c.signal.aborted)
+      timer = setTimeout(
+        poll,
+        current.offline ? 6000 : current.busy || current.community?.busy ? 2200 : 20000,
+      )
   }
   function subscribe(listener) {
     listeners.add(listener)

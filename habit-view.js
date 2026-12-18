@@ -24,14 +24,14 @@ export function modelShares({models,bins},metric) {
   return {labels,bands}
 }
 
-export function createHabitView(React,short,levels) {
+export function createHabitView(React,short,levels,displayCost) {
   const {createElement:h,useState}=React
   const n=value=>value==null?'—':value.toLocaleString(undefined,{maximumFractionDigits:1})
   const pc=(part,total)=>total?(100*part/total).toFixed(1)+'%':'—'
   const pad=x=>String(x).padStart(2,'0')
   const time=(hour,minute=0)=>pad(hour)+':'+pad(minute)
   const color=i=>'var(--plot-'+['cacheRead','output','input','line','cacheWrite'][i]+')'
-  const value=(k,v)=>v==null?'—':k==='cost'?(v>0&&v<0.01?'<¥0.01':'¥'+v.toFixed(2)):k==='requests'?(v>0&&v<0.1?'<0.1':n(v)):short(v)
+  const value=(k,v)=>v==null?'—':k==='cost'?(displayCost?displayCost(v):'¥'+v.toFixed(2)):k==='requests'?(v>0&&v<0.1?'<0.1':n(v)):short(v)
   const picker=(t,metric,set)=>h('div',{className:'row habit-pick'},['requests','tokens','cost'].map(k=>
     h('button',{type:'button',key:k,'aria-pressed':metric===k,onClick:()=>set(k)},t(k))))
   function Weekly({p,t}) {
