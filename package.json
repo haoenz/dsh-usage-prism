@@ -6,7 +6,14 @@
     "type": "git",
     "url": "git+https://github.com/haoenz/dsh-usage-prism.git"
   },
-  "keywords": ["dsh-plugin", "deepseek-harness", "usage", "tokens", "cost", "analytics"],
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "usage",
+    "tokens",
+    "cost",
+    "analytics"
+  ],
   "type": "module",
   "private": true,
   "engines": {
@@ -25,6 +32,10 @@
     "events.js",
     "habit-profile.js",
     "ledger.js",
+    "pricing.js",
+    "reports.js",
+    "sync.js",
+    "reader.js",
     "prices.json",
     "cordis.patch.yml",
     "locale/*.json",
@@ -32,6 +43,8 @@
   ],
   "scripts": {
     "build": "node build.js",
+    "check": "node build.js --check && node --check client.js && npm test",
+    "format": "prettier --write '*.js' 'test/*.js' 'styles/*.css' style.css",
     "test": "node --test test/*.test.js"
   },
   "dsh": {
@@ -47,5 +60,9 @@
         "@deepseek-ai/dsh-client-locale"
       ]
     }
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "prettier": "3.10.3"
   }
 }

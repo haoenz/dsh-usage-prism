@@ -1,0 +1,314 @@
+.usi {
+  --ui-ink: var(--dsw-alias-label-primary);
+  --ui-muted: var(--dsw-alias-label-secondary);
+  --ui-border: var(--dsw-alias-border-l2);
+  --ui-bg: var(--dsw-alias-bg-base);
+  --ui-soft: color-mix(in srgb, var(--ui-ink) 6%, transparent);
+  --ui-accent: color-mix(in srgb, var(--dsw-alias-state-success-primary) 68%, var(--dsw-alias-brand-primary));
+  color: var(--ui-ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.usi *,
+.usi {
+  box-sizing: border-box;
+}
+.usi.page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--ui-bg);
+  font-size: 14px;
+  container-type: inline-size;
+}
+.usi main {
+  max-width: 1160px;
+  margin: auto;
+  padding: 28px clamp(12px, 4%, 46px) 60px;
+}
+.usi h1,
+.usi h2 {
+  font-size: 21px;
+  letter-spacing: -0.025em;
+  margin: 0;
+  font-weight: 650;
+}
+.usi h2 {
+  font-size: 16px;
+}
+.usi .row,
+.usi nav,
+.usi header,
+.usi .strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.usi header {
+  justify-content: space-between;
+  gap: 12px;
+}
+.usi nav {
+  border-bottom: 1px solid var(--ui-border);
+  padding: 18px 0 12px;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+.usi .scope-picks {
+  min-width: 0;
+  max-width: 100%;
+  gap: 6px;
+}
+.usi .scope-picks select {
+  min-width: 0;
+  max-width: min(100%, 240px);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.usi .scope-picks button {
+  min-width: 32px;
+  padding: 4px 8px;
+}
+.usi button,
+.usi input,
+.usi select,
+.usi.badge {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  min-height: 32px;
+  padding: 5px 10px;
+}
+.usi button,
+.usi.badge {
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.usi button:hover,
+.usi.badge:hover,
+.usi button[aria-pressed='true'] {
+  background: var(--ui-soft);
+}
+.usi button[aria-pressed='true'] {
+  font-weight: 650;
+  box-shadow: inset 0 -2px var(--ui-accent);
+}
+.usi button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.usi input,
+.usi select,
+.usi .border {
+  border-color: var(--ui-border);
+  max-width: 100%;
+  background: var(--ui-bg);
+}
+.usi :focus-visible,
+.usi:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+.usi .muted,
+.usi small,
+.usi label,
+.usi th {
+  color: var(--ui-muted);
+  font-size: 12px;
+  font-weight: 450;
+  line-height: 1.6;
+}
+.usi .metric,
+.usi section {
+  border: 1px solid var(--ui-border);
+  border-radius: 16px;
+  padding: 18px;
+  min-width: 0;
+}
+.usi section {
+  margin-top: 18px;
+}
+.usi .strip {
+  gap: 10px;
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+}
+.usi .metric b {
+  display: block;
+  margin: 6px 0 0;
+  font-size: clamp(18px, 2.1cqw, 25px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.usi .metric:first-child {
+  background: color-mix(in srgb, var(--ui-accent) 8%, transparent);
+  border-color: color-mix(in srgb, var(--ui-accent) 30%, transparent);
+}
+.usi .notice {
+  margin-top: 12px;
+  border-left: 3px solid var(--ui-accent);
+  background: var(--ui-soft);
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+  border-radius: 4px;
+}
+.usi .scroll {
+  overflow: auto;
+  margin-top: 12px;
+}
+.usi table {
+  border-collapse: collapse;
+  white-space: nowrap;
+  font-size: 13px;
+  width: 100%;
+}
+.usi th,
+.usi td {
+  text-align: right;
+  padding: 11px 10px;
+  border-bottom: 1px solid var(--ui-border);
+}
+.usi th:first-child,
+.usi td:first-child {
+  text-align: left;
+  position: sticky;
+  left: 0;
+  background: var(--ui-bg);
+  max-width: clamp(135px, 26cqw, 310px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.usi th:has(.sort-head) {
+  padding: 4px 6px;
+}
+.usi .sort-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 3px;
+  font-variant-numeric: tabular-nums;
+}
+.usi .sort-head span {
+  width: 1em;
+  opacity: 0.55;
+  text-align: center;
+}
+.usi th[aria-sort] .sort-head {
+  color: var(--ui-ink);
+  font-weight: 600;
+}
+.usi th[aria-sort] .sort-head span,
+.usi .sort-head:hover span {
+  opacity: 1;
+  color: var(--dsw-alias-state-business-primary);
+}
+.usi .cut {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  max-width: 100%;
+  text-align: left;
+}
+.usi td small {
+  display: block;
+}
+.usi .price-grid {
+  max-height: clamp(300px, 62vh, 780px);
+  scroll-padding-top: 46px;
+  scroll-padding-left: clamp(140px, 23cqw, 260px);
+}
+.usi .price-grid table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.usi .price-grid td,
+.usi .price-grid th {
+  padding: 5px 6px;
+}
+.usi .price-grid th {
+  position: sticky;
+  top: 0;
+  background: var(--ui-bg);
+  z-index: 2;
+}
+.usi .price-grid th:first-child {
+  z-index: 3;
+}
+.usi .price-grid td:first-child {
+  z-index: 1;
+  min-width: clamp(140px, 23cqw, 260px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.usi .price-grid input {
+  width: clamp(84px, 8.5cqw, 110px);
+  padding: 5px 6px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  border-color: transparent;
+  border-radius: 5px;
+  appearance: textfield;
+}
+.usi .price-grid input::-webkit-inner-spin-button,
+.usi .price-grid input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.usi .price-grid td:first-child input {
+  width: 100%;
+  text-align: left;
+}
+.usi .price-grid input:hover,
+.usi .price-grid input:focus,
+.usi .price-grid input:placeholder-shown {
+  border-color: var(--ui-border);
+}
+.usi .price-grid tr:hover td:not(:first-child),
+.usi .price-grid tr:focus-within td:not(:first-child) {
+  background: var(--ui-soft);
+}
+.usi .price-grid td:last-child small {
+  max-width: 130px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.usi .price-grid button:disabled {
+  border-color: transparent;
+}
+.usi .price-grid form {
+  margin: 0;
+}
+.usi.badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  gap: 7px;
+  font-size: 12px;
+  white-space: nowrap;
+  min-width: 0;
+  padding: 6px 4px;
+}
+.usi.badge b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.usi.badge svg {
+  color: var(--ui-accent);
+  flex: none;
+}
+.usi .uih-hm-cell:hover {
+  stroke: var(--ui-ink);
+}
+.usi progress {
+  accent-color: var(--ui-accent);
+  height: 6px;
+  max-width: 100%;
+}

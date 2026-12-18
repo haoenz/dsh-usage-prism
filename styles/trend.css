@@ -1,0 +1,227 @@
+.usi .combo,
+.usi .habit-view {
+  --plot-input: color-mix(
+    in srgb,
+    var(--dsw-alias-state-done-primary) 74%,
+    var(--dsw-alias-state-business-primary)
+  );
+  --plot-teal: color-mix(
+    in srgb,
+    var(--dsw-alias-state-success-primary) 57%,
+    var(--dsw-alias-chart-messages)
+  );
+  --plot-output: color-mix(in srgb, var(--plot-teal) 75%, var(--ui-ink));
+  --plot-cacheRead: color-mix(in srgb, var(--dsw-alias-chart-messages) 58%, var(--ui-muted));
+  --plot-rose: color-mix(in srgb, var(--dsw-alias-chart-tools) 48%, var(--dsw-alias-state-error-primary));
+  --plot-cacheWrite: color-mix(in srgb, var(--plot-rose) 86%, var(--ui-ink));
+  --plot-requests: var(--plot-cacheRead);
+  --plot-amber: color-mix(
+    in srgb,
+    var(--dsw-alias-state-warn-primary) 62%,
+    var(--dsw-alias-state-error-primary)
+  );
+  --plot-line: color-mix(in srgb, var(--plot-amber) 86%, var(--ui-ink));
+  --plot-line-label: color-mix(in srgb, var(--plot-amber) 66%, var(--ui-ink));
+  --plot-highlight: color-mix(in srgb, var(--plot-line) 8%, var(--ui-bg));
+}
+.usi .combo .axis-picks {
+  gap: 12px;
+}
+.usi .axis-picks label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.usi .axis-picks select {
+  font-size: 13px;
+  font-weight: 500;
+  padding: 4px 6px;
+  color: var(--ui-ink);
+  cursor: pointer;
+}
+.usi .legend {
+  margin: 12px 0 4px;
+  font-size: 12px;
+}
+.usi .legend .row {
+  gap: 4px;
+}
+.usi .legend button {
+  min-height: 28px;
+  user-select: none;
+  padding: 3px 7px;
+}
+.usi .legend button[aria-pressed='true'] {
+  background: none;
+  box-shadow: none;
+  font-weight: 500;
+}
+.usi .legend button[aria-pressed='false'] {
+  text-decoration: line-through;
+  color: var(--ui-muted);
+}
+.usi .legend button[aria-pressed='false'] i {
+  opacity: 0.25;
+}
+.usi .legend button:hover {
+  background: var(--ui-soft);
+}
+.usi .legend button {
+  touch-action: manipulation;
+}
+.usi .combo i {
+  display: inline-block;
+  vertical-align: middle;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 3px;
+}
+.usi .line-key {
+  margin-left: 8px;
+  color: var(--plot-line-label);
+  font-weight: 500;
+}
+.usi .line-key i {
+  width: 18px;
+  height: 2px;
+  position: relative;
+  background: var(--plot-line);
+}
+.usi .line-key i:after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: inherit;
+}
+.usi .trend-frame {
+  position: relative;
+  min-width: 0;
+}
+.usi .trend-frame svg {
+  display: block;
+  cursor: crosshair;
+  overflow: visible;
+}
+.usi .trend-tip {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px var(--ui-soft);
+  padding: 12px;
+  pointer-events: none;
+  max-width: 100%;
+  font-size: 12px;
+}
+.usi .tip-numbers {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 5px 10px;
+  margin-top: 8px;
+  align-items: baseline;
+}
+.usi .tip-numbers > * {
+  text-align: right;
+}
+.usi .tip-numbers > :nth-child(-n + 3) {
+  font-weight: 650;
+}
+.usi .tip-numbers span:first-child,
+.usi .tip-numbers span:has(+ b) {
+  text-align: left;
+  color: var(--ui-muted);
+}
+.usi .tip-numbers b {
+  font-weight: 500;
+}
+.usi .tip-numbers .span-two {
+  grid-column: 2/4;
+}
+.usi .trend-help {
+  display: block;
+  margin-top: 6px;
+}
+.usi .tip-actions {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+.usi .tip-actions button {
+  pointer-events: auto;
+  min-width: 32px;
+  background: var(--ui-soft);
+}
+@container (max-width:620px) {
+  .usi .combo .axis-picks {
+    gap: 6px;
+  }
+  .usi .axis-picks label {
+    flex-direction: column;
+    align-items: start;
+    gap: 2px;
+  }
+  .usi .axis-picks select {
+    font-size: 12px;
+    padding: 3px;
+  }
+  .usi .legend button {
+    padding: 3px 4px;
+  }
+  .usi .combo i {
+    margin-right: 4px;
+  }
+  .usi .trend-tip {
+    font-size: 11px;
+    padding: 8px;
+  }
+}
+.usi .trend-wait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--ui-muted);
+}
+.usi .report-pending {
+  position: absolute;
+  z-index: 3;
+  right: 4%;
+  background: var(--ui-bg);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+.usi [aria-busy='true'] {
+  pointer-events: none;
+}
+.usi .sync-status {
+  min-height: 30px;
+  padding-top: 6px;
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+.usi .sync-status progress {
+  width: min(120px, 25%);
+}
+.usi .axis-picks button {
+  font-size: 13px;
+}
+.usi .running-value {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--plot-line-label);
+  background: var(--plot-highlight);
+  padding: 5px 8px;
+  border-radius: 6px;
+  margin-top: 6px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

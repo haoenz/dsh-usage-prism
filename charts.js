@@ -1,6 +1,4 @@
-// Vanilla-React charts for the usage dashboard.
-// Pure ESM, zero dependencies, no DOM/network access. The build strips the
-// "export " keywords and concatenates this file into client.js.
+// Pure ESM charts. React is provided by the host.
 export function formatTokens(n) {
   const units=['','K','M','B','T']
   let i=0

@@ -308,7 +308,7 @@ test('non-replayable title usage survives rescan, import is idempotent, stream i
   const next=()=>chunks
   assert.equal(observe(ledger,{sessionId:'s1'},next),chunks)
   assert.equal(observe(ledger,{purpose:'compaction'},next),chunks)
-  assert.deepEqual(await Array.fromAsync(observe(ledger,{...row,purpose:'session-title'},next)),chunks)
+  assert.deepEqual(await Array.fromAsync(observe(ledger,{...row,requestId:'distinct-live-request',purpose:'session-title'},next)),chunks)
   assert.equal(ledger.db.prepare(`SELECT count(*) n FROM requests WHERE kind='title'`).get().n,2)
 })
 test('price table combines configured and missing models once, with missing first and numeric sorting',()=>{
