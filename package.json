@@ -1,0 +1,51 @@
+{
+  "name": "dsh-usage-prism",
+  "version": "1.0.0",
+  "description": "Local token usage, cost analytics and agent activity for DeepSeek Harness Web",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/haoenz/dsh-usage-prism.git"
+  },
+  "keywords": ["dsh-plugin", "deepseek-harness", "usage", "tokens", "cost", "analytics"],
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.19",
+    "dsh": "^0.3.0-rc.3"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "events.js",
+    "habit-profile.js",
+    "ledger.js",
+    "prices.json",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "scripts": {
+    "build": "node build.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+node_modules/
+*.sqlite*
+.DS_Store
+coverage/
+*.tgz
+*.sqlite3*
+*.jsonl
+.env
+.env.*
+pricing.json
+storages/
