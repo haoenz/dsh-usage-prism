@@ -6,16 +6,28 @@
 
 ## 安装
 
-适用于 DSH Web（已验证 `0.3.0-rc.3`），需要 Node.js 22.19 或更高版本。无需自行构建。
+适用于 DSH Web（已验证 `0.3.0-rc.3`），需要 Node.js 22.19 或更高版本。可直接从 GitHub 安装，无需登录 npm 或自行构建。
 
-1. 在运行 DSH 的机器上克隆仓库：
+### Web 界面
 
-   ```sh
-   git clone https://github.com/haoenz/dsh-usage-prism.git
+1. 打开 **插件 → 添加插件 → 安装第三方插件**。
+2. 在「包名或地址」中粘贴以下 GitHub 地址：
+
+   ```text
+   https://github.com/haoenz/dsh-usage-prism
    ```
 
-2. 打开 DSH Web → **插件 → 添加插件**，选择 `dsh-usage-prism` 目录。
-3. 按提示启用并刷新页面。插件会自动读取历史用量。安装后请保留该目录。
+3. 按提示安装并启用 **用量棱镜**。
+
+### 命令行
+
+在运行 DSH 的机器上执行：
+
+```sh
+dsh plugin --profile web add github:haoenz/dsh-usage-prism
+```
+
+如使用自定义配置，请将 `web` 替换为对应的 profile 名称。安装后重启 DSH Web。
 
 ## 查看用量
 
